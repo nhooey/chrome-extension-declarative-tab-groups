@@ -14,8 +14,8 @@
     # `flakeModules.devshellSkills` module for the dev shell. The dev shell's
     # skills live in the `skills-devshell/` sub-flake, invoked at runtime, so
     # this flake carries no skill inputs.
-    agent-skill-flake = {
-      url = "github:nhooey/agent-skill-flake";
+    agent-skills-nix = {
+      url = "github:nhooey/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     treefmt-nix = {
@@ -32,11 +32,11 @@
         # Bundles numtide/devshell, the skills startup that installs
         # skills-devshell/'s skills into .agents/skills, and the check, fmt
         # and update-flake commands.
-        inputs.agent-skill-flake.flakeModules.devshellSkills
+        inputs.agent-skills-nix.flakeModules.devshellSkills
         inputs.treefmt-nix.flakeModule
       ];
 
-      agent-skill-flake.devshellSkills = {
+      agent-skills-nix.devshellSkills = {
         name = "chrome-extension-declarative-tab-groups";
       };
 
