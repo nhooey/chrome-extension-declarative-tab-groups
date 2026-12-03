@@ -6,13 +6,13 @@
     systems.url = "github:nix-systems/default";
 
     # The builder lib; it carries no skill inputs.
-    agent-skill-flake = {
-      url = "github:nhooey/agent-skill-flake";
+    agent-skills-nix = {
+      url = "github:nhooey/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Skill sources, the same repos `github:nhooey/skillspkgs` aggregates.
-    # They follow `nixpkgs` but not `agent-skill-flake`, so each keeps its own
+    # Skill sources, the same repos `github:nhooey/agent-skills-nixpkgs` aggregates.
+    # They follow `nixpkgs` but not `agent-skills-nix`, so each keeps its own
     # compatible builder.
     coding-agent-skills = {
       url = "github:nhooey/coding-agent-skills";
@@ -31,10 +31,10 @@
   outputs =
     {
       nixpkgs,
-      agent-skill-flake,
+      agent-skills-nix,
       ...
     }@inputs:
-    agent-skill-flake.lib.mkDevshellSkillsFlake {
+    agent-skills-nix.lib.mkDevshellSkillsFlake {
       inherit nixpkgs;
       systems = import inputs.systems;
       name = "chrome-extension-declarative-tab-groups-devshell";
