@@ -26,6 +26,10 @@
       url = "github:nhooey/shell-skills";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    software-design-skills = {
+      url = "github:nhooey/software-design-skills";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -43,13 +47,19 @@
         { source = inputs.git-skills; }
         # Safe shell commands: named deletes, PIDs, no machine-wide changes.
         { source = inputs.shell-skills; }
-        # Headless runs in a checkout, a tidy scratchpad, and plans as a graph.
+        # Headless runs in a checkout and a tidy scratchpad.
         {
           source = inputs.coding-agent-skills;
           skills = [
             "coding-agent-headless-in-checkout"
-            "coding-agent-plans-as-graph"
             "coding-agent-scratchpad-scripts"
+          ];
+        }
+        # Plans as a declarative graph.
+        {
+          source = inputs.software-design-skills;
+          skills = [
+            "software-design-declarative-plan-graph"
           ];
         }
       ];
