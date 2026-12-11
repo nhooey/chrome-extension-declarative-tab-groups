@@ -1,6 +1,7 @@
 // The command's arguments, parsed into what to do: print help or the
 // version, run a subcommand, or report a usage error. Pure.
 
+import { type Browser, BROWSERS } from "../host/guard.ts";
 import { type Color, COLORS } from "../protocol/index.ts";
 import {
   GET_HELP,
@@ -20,6 +21,9 @@ export type UrlSource =
 
 export type SetCommand = {
   readonly command: "set";
+  readonly browser?: Browser;
+  readonly pid?: number;
+  readonly socket?: string;
   readonly group: string;
   readonly color?: Color;
   readonly createWindow: boolean;
@@ -30,12 +34,18 @@ export type SetCommand = {
 
 export type GetCommand = {
   readonly command: "get";
+  readonly browser?: Browser;
+  readonly pid?: number;
+  readonly socket?: string;
   readonly group: string;
   readonly json: boolean;
 };
 
 export type StatusCommand = {
   readonly command: "status";
+  readonly browser?: Browser;
+  readonly pid?: number;
+  readonly socket?: string;
   readonly json: boolean;
 };
 
@@ -134,6 +144,9 @@ const SUBCOMMANDS = {
   set: {
     help: SET_HELP,
     spec: {
+      "--browser": "value",
+      "--pid": "value",
+      "--socket": "value",
       "--group": "value",
       "--color": "value",
       "--create-window": "flag",
@@ -143,8 +156,25 @@ const SUBCOMMANDS = {
       "--json": "flag",
     },
   },
-  get: { help: GET_HELP, spec: { "--group": "value", "--json": "flag" } },
-  status: { help: STATUS_HELP, spec: { "--json": "flag" } },
+  get: {
+    help: GET_HELP,
+    spec: {
+      "--browser": "value",
+      "--pid": "value",
+      "--socket": "value",
+      "--group": "value",
+      "--json": "flag",
+    },
+  },
+  status: {
+    help: STATUS_HELP,
+    spec: {
+      "--browser": "value",
+      "--pid": "value",
+      "--socket": "value",
+      "--json": "flag",
+    },
+  },
   install: { help: INSTALL_HELP, spec: { "--dry-run": "flag" } },
   uninstall: { help: UNINSTALL_HELP, spec: { "--dry-run": "flag" } },
 } as const satisfies {
@@ -158,6 +188,65 @@ const isSubcommand = (name: string): name is Subcommand =>
 
 const isColor = (value: string): value is Color =>
   (COLORS as readonly string[]).includes(value);
+
+const isBrowser = (value: string): value is Browser =>
+  (BROWSERS as readonly string[]).includes(value);
+
+type TargetOptions = {
+  readonly browser?: Browser;
+  readonly pid?: number;
+  readonly socket?: string;
+};
+
+const parseTarget = (
+  scanned: Scanned,
+  subcommand: Subcommand,
+):
+  | { readonly ok: true; readonly value: TargetOptions }
+  | { readonly ok: false; readonly error: Invocation } => {
+  const rawBrowser = stringOption(scanned, "--browser");
+  if (rawBrowser !== undefined && !isBrowser(rawBrowser)) {
+    return {
+      ok: false,
+      error: usage(
+        `--browser must be one of ${BROWSERS.join(", ")}, not ${JSON.stringify(rawBrowser)}`,
+        subcommand,
+      ),
+    };
+  }
+  const rawPid = stringOption(scanned, "--pid");
+  let pid: number | undefined;
+  if (rawPid !== undefined) {
+    if (!/^[1-9]\d*$/.test(rawPid) || !Number.isSafeInteger(Number(rawPid))) {
+      return {
+        ok: false,
+        error: usage(
+          `--pid must be a positive integer, not ${JSON.stringify(rawPid)}`,
+          subcommand,
+        ),
+      };
+    }
+    pid = Number(rawPid);
+  }
+  const socket = stringOption(scanned, "--socket");
+  if (socket !== undefined && (rawBrowser !== undefined || pid !== undefined)) {
+    return {
+      ok: false,
+      error: usage(
+        "--socket cannot be combined with --browser or --pid",
+        subcommand,
+      ),
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      ...(rawBrowser === undefined ? {} : { browser: rawBrowser }),
+      ...(pid === undefined ? {} : { pid }),
+      ...(socket === undefined ? {} : { socket }),
+    },
+  };
+};
 
 const usage = (message: string, subcommand: Subcommand | null): Invocation => ({
   kind: "usage-error",
@@ -181,7 +270,7 @@ const stringOption = (scanned: Scanned, name: string): string | undefined => {
 const flag = (scanned: Scanned, name: string): boolean =>
   scanned.options.get(name) === true;
 
-const parseSet = (scanned: Scanned): Invocation => {
+const parseSet = (scanned: Scanned, target: TargetOptions): Invocation => {
   const group = stringOption(scanned, "--group");
   if (group === undefined) {
     return usage("set needs --group <title>", "set");
@@ -212,6 +301,7 @@ const parseSet = (scanned: Scanned): Invocation => {
     kind: "run",
     command: {
       command: "set",
+      ...target,
       group,
       ...(color === undefined ? {} : { color }),
       createWindow: flag(scanned, "--create-window"),
@@ -237,8 +327,24 @@ const parseSubcommand = (
   if (!scanned.ok) {
     return usage(scanned.message, name);
   }
+  if (name === "install" || name === "uninstall") {
+    if (scanned.value.positionals.length > 0) {
+      return usage(
+        `${name} takes no arguments, but was given ${JSON.stringify(scanned.value.positionals[0])}`,
+        name,
+      );
+    }
+    return {
+      kind: "run",
+      command: { command: name, dryRun: flag(scanned.value, "--dry-run") },
+    };
+  }
+  const target = parseTarget(scanned.value, name);
+  if (!target.ok) {
+    return target.error;
+  }
   if (name === "set") {
-    return parseSet(scanned.value);
+    return parseSet(scanned.value, target.value);
   }
   if (scanned.value.positionals.length > 0) {
     return usage(
@@ -246,20 +352,20 @@ const parseSubcommand = (
       name,
     );
   }
-  if (name === "install" || name === "uninstall") {
-    return {
-      kind: "run",
-      command: { command: name, dryRun: flag(scanned.value, "--dry-run") },
-    };
-  }
   const json = flag(scanned.value, "--json");
   if (name === "status") {
-    return { kind: "run", command: { command: "status", json } };
+    return {
+      kind: "run",
+      command: { command: "status", ...target.value, json },
+    };
   }
   const group = stringOption(scanned.value, "--group");
   return group === undefined
     ? usage("get needs --group <title>", name)
-    : { kind: "run", command: { command: "get", group, json } };
+    : {
+        kind: "run",
+        command: { command: "get", ...target.value, group, json },
+      };
 };
 
 /** What the command's arguments, without the program's path, ask for. */

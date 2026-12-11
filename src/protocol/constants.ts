@@ -15,6 +15,7 @@ export type Command = (typeof COMMANDS)[number];
 export const ERROR_CODES = [
   "invalid-request",
   "unsupported-protocol",
+  "ambiguous-browser",
   "ambiguous-group",
   "no-group",
   "no-window",

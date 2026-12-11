@@ -3,24 +3,30 @@ import { describe, it } from "node:test";
 
 import { EXTENSION_ID } from "../../src/extension/identity.ts";
 import {
+  browserFromExecutable,
   EXTENSION_ORIGIN,
   isExtensionOrigin,
-  isGoogleChromeExecutable,
 } from "../../src/host/guard.ts";
 
-describe("isGoogleChromeExecutable", () => {
-  it("accepts stable Google Chrome's executable", () => {
+describe("browserFromExecutable", () => {
+  it("accepts stable Google Chrome's and Brave's executables", () => {
     assert.equal(
-      isGoogleChromeExecutable(
+      browserFromExecutable(
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
       ),
-      true,
+      "chrome",
     );
     assert.equal(
-      isGoogleChromeExecutable(
+      browserFromExecutable(
         "/Volumes/Apps/Google Chrome.app/Contents/MacOS/Google Chrome",
       ),
-      true,
+      "chrome",
+    );
+    assert.equal(
+      browserFromExecutable(
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      ),
+      "brave",
     );
   });
 
@@ -29,21 +35,20 @@ describe("isGoogleChromeExecutable", () => {
       "/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta",
       "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
       "/Applications/Google Chrome Dev.app/Contents/MacOS/Google Chrome Dev",
-      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      "/Applications/Brave Browser Beta.app/Contents/MacOS/Brave Browser Beta",
       "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
       "/Applications/Chromium.app/Contents/MacOS/Chromium",
       "/Applications/Arc.app/Contents/MacOS/Arc",
       "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper",
       "/usr/local/bin/node",
       "Google Chrome",
-    ].forEach((path) =>
-      assert.equal(isGoogleChromeExecutable(path), false, path),
-    );
+      "Brave Browser",
+    ].forEach((path) => assert.equal(browserFromExecutable(path), null, path));
   });
 
   it("refuses an empty path and a failed lookup", () => {
-    assert.equal(isGoogleChromeExecutable(""), false);
-    assert.equal(isGoogleChromeExecutable(null), false);
+    assert.equal(browserFromExecutable(""), null);
+    assert.equal(browserFromExecutable(null), null);
   });
 });
 

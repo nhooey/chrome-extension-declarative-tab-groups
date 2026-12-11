@@ -8,7 +8,10 @@
     "hostManifests": "share/declarative-tab-groups/native-messaging-host"
   },
   "home": {
-    "hostManifests": "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+    "hostManifests": {
+      "chrome": "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+      "brave": "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts"
+    },
     "extension": "declarative-tab-groups/extension"
   }
 }

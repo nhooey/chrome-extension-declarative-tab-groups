@@ -20,7 +20,7 @@ describe("the host's real entry point", () => {
       });
       assert.equal(await host.nextMessage(), null);
       assert.notEqual(await host.exited, 0);
-      assert.match(host.stderr(), /is not Google Chrome/);
+      assert.match(host.stderr(), /is neither Google Chrome nor Brave/);
       await assert.rejects(stat(join(folder, "d")), "it made no socket folder");
     } finally {
       await rm(folder, { recursive: true, force: true });

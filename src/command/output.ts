@@ -12,6 +12,7 @@ import {
   type SetSuccess,
   type Success,
 } from "../protocol/index.ts";
+import type { Browser } from "../host/guard.ts";
 import type { RequestCommand } from "./arguments.ts";
 import { PROGRAM } from "./help.ts";
 
@@ -100,10 +101,16 @@ const renderSet = (response: SetSuccess): readonly string[] => [
     : [`${plural(response.loading, "tab is", "tabs are")} still loading`]),
 ];
 
+const BROWSER_NAME: { readonly [B in Browser]: string } = {
+  chrome: "Google Chrome",
+  brave: "Brave",
+};
+
 /** The readable account of a success, as lines. */
 export const renderSuccess = (
   response: Success,
   version: string,
+  browser: Browser = "chrome",
 ): readonly string[] => {
   switch (response.command) {
     case "set":
@@ -114,7 +121,7 @@ export const renderSuccess = (
       return [
         `${PROGRAM} ${version}`,
         `extension ${response.extension}`,
-        `Google Chrome ${response.chrome}`,
+        `${BROWSER_NAME[browser]} ${response.chrome}`,
       ];
   }
 };
@@ -123,10 +130,11 @@ export const renderSuccess = (
 export const renderFailure = (response: Failure): string =>
   `${PROGRAM}: ${response.error.code}: ${printable(response.error.message)}\n`;
 
-/** What the command received: a response line, or no answer at all. */
+/** What the command received: a response line, no answer, or an ambiguous target. */
 export type Outcome =
   | { readonly kind: "line"; readonly line: string }
-  | { readonly kind: "not-connected"; readonly message: string };
+  | { readonly kind: "not-connected"; readonly message: string }
+  | { readonly kind: "ambiguous-browser"; readonly message: string };
 
 export type Output = {
   readonly stdout: string;
@@ -147,18 +155,28 @@ export const output = (
   command: RequestCommand,
   outcome: Outcome,
   version: string,
+  resolvedBrowser?: Browser,
 ): Output => {
   const parsed =
     outcome.kind === "line"
       ? parseResponse(outcome.line)
-      : { ok: true as const, value: failure("not-connected", outcome.message) };
+      : outcome.kind === "ambiguous-browser"
+        ? {
+            ok: true as const,
+            value: failure("ambiguous-browser", outcome.message),
+          }
+        : {
+            ok: true as const,
+            value: failure("not-connected", outcome.message),
+          };
   const response: Response = parsed.ok ? parsed.value : parsed.error;
   const json = outcome.kind === "line" ? `${outcome.line}\n` : encode(response);
+  const browser = resolvedBrowser ?? command.browser ?? "chrome";
   return {
     stdout: command.json
       ? json
       : response.ok
-        ? lines(renderSuccess(response, version))
+        ? lines(renderSuccess(response, version, browser))
         : "",
     stderr: response.ok ? "" : renderFailure(response),
     status: exitStatus(response),

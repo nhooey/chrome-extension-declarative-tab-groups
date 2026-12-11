@@ -60,6 +60,8 @@ let
       sources enabled != {
         "Library/Application Support/Google/Chrome/NativeMessagingHosts/${manifestFile}" =
           "${package}/share/declarative-tab-groups/native-messaging-host/${manifestFile}";
+        "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/${manifestFile}" =
+          "${package}/share/declarative-tab-groups/native-messaging-host/${manifestFile}";
         "/home/u/.local/share/declarative-tab-groups/extension" =
           "${package}/share/declarative-tab-groups/extension";
       }

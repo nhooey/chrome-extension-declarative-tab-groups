@@ -37,6 +37,7 @@ describe("install and uninstall as processes", () => {
   let pkg = "";
   let home = "";
   let chrome = "";
+  let brave = "";
   let data = "";
 
   const run = (args: readonly string[]): Promise<Finished> =>
@@ -85,6 +86,10 @@ describe("install and uninstall as processes", () => {
       home,
       "Library/Application Support/Google/Chrome/NativeMessagingHosts",
     );
+    brave = join(
+      home,
+      "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts",
+    );
     await rm(home, { recursive: true, force: true });
     await mkdir(home);
   });
@@ -109,12 +114,16 @@ describe("install and uninstall as processes", () => {
   });
 
   it(
-    "install makes exactly the two links, and a second install changes nothing",
+    "install makes exactly the three links, and a second install changes nothing",
     { skip: process.platform !== "darwin" && "macOS only" },
     async () => {
       const expected = [
         "Library",
         "Library/Application Support",
+        "Library/Application Support/BraveSoftware",
+        "Library/Application Support/BraveSoftware/Brave-Browser",
+        "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts",
+        `Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/${MANIFEST_FILE} -> ${pkg}/share/declarative-tab-groups/native-messaging-host/${MANIFEST_FILE}`,
         "Library/Application Support/Google",
         "Library/Application Support/Google/Chrome",
         "Library/Application Support/Google/Chrome/NativeMessagingHosts",
@@ -131,7 +140,10 @@ describe("install and uninstall as processes", () => {
       const second = await run(["install"]);
       assert.equal(second.status, 0, second.stderr);
       assert.deepEqual(await tree(), expected);
-      assert.match(second.stdout, /^keep link .*\nkeep link .*\n\n/);
+      assert.match(
+        second.stdout,
+        /^keep link .*\nkeep link .*\nkeep link .*\n\n/,
+      );
     },
   );
 
@@ -183,7 +195,7 @@ describe("install and uninstall as processes", () => {
       );
       assert.equal(
         finished.stdout,
-        `remove link ${join(chrome, MANIFEST_FILE)} -> ${pkg}/share/declarative-tab-groups/native-messaging-host/${MANIFEST_FILE}\nremove link ${join(data, "declarative-tab-groups/extension")} -> ${pkg}/share/declarative-tab-groups/extension\n`,
+        `remove link ${join(chrome, MANIFEST_FILE)} -> ${pkg}/share/declarative-tab-groups/native-messaging-host/${MANIFEST_FILE}\nremove link ${join(brave, MANIFEST_FILE)} -> ${pkg}/share/declarative-tab-groups/native-messaging-host/${MANIFEST_FILE}\nremove link ${join(data, "declarative-tab-groups/extension")} -> ${pkg}/share/declarative-tab-groups/extension\n`,
       );
     },
   );

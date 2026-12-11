@@ -1,6 +1,6 @@
 # declarative-tab-groups
 
-A Google Chrome extension, a native-messaging host and a command, `declarative-tab-groups`, that let any local program set a named tab group's exact tabs without taking focus, on macOS.
+A Google Chrome and Brave extension, a native-messaging host and a command, `declarative-tab-groups`, that let any local program set a named tab group's exact tabs without taking focus, on macOS.
 
 ## Layout
 
@@ -23,7 +23,7 @@ A Google Chrome extension, a native-messaging host and a command, `declarative-t
 - `src/extension/`: the extension. Only the entry points, `background.ts`, `status.ts` and `options.ts`, name the `chrome` global; every other module takes Chrome as a parameter, so the tests run it against fakes.
   - `manifest.json`: the Manifest V3 manifest, not allowed in incognito windows. Its `key`, the public half of an RSA key whose private half exists nowhere, fixes the extension's ID; an unpacked extension needs no private key.
   - `identity.ts`: `NATIVE_HOST_NAME`, the native host's name, `EXTENSION_ID`, and `extensionIdFromKey`, which derives the ID from a key as Chrome does. The name and the ID are kept in `identity.json`, which the Home Manager module reads too.
-  - `browser.ts`: `isGoogleChrome`, true only for a brand list naming "Google Chrome", and `chromeVersion`.
+  - `browser.ts`: `supportedBrand`, `isSupportedBrowser` (true only for a brand list naming "Google Chrome" or "Brave"), and `browserVersion`.
   - `tab-strip.ts`: `TabStrip`, the narrowed interface through which the extension reaches Chrome's tabs, windows, groups and scripts, and whether it may open file URLs. It names exactly the Chrome operations used, none of which can focus a window: there is no `windows.update` or `tabs.highlight`, `tabs.create` takes only `active: false`, `windows.create` only `focused: false`, and `tabs.update` only `{ active: true }`, which the extension calls for its status page alone. `narrowTabStrip` keeps only those operations of Chrome, and passes Chrome only the fields the interface names; its `scripting.executeScript` takes no function and always injects the form check, `hasUnsubmittedForm`. Beside it, `Clock`, through which all waiting goes, `within`, which bounds a wait by the clock, and `Edge`, the two with the extension's page URLs and the signal that aborts when a request is given up.
   - `state.ts`: what the planner knows of Chrome: the groups, each tab's kind (the group's status page, its empty page, a `stray` page of the extension's naming another group, which always closes, or another page) and form state, each group's window's active tab, the window a new group goes in, and whether the status page is on.
   - `read-state.ts`: `readGroupState`, which reads that state and reports the form check as it runs, `tabKind`, which tells the extension's own pages by their URL, `groupTabKind`, which counts one as a group's own only when its `group` query names that group, `groupsTitled`, the groups of normal windows with an exact title, and `activeTabOf`, a window's active tab. A discarded, frozen or unloaded tab is `unchecked` without the form check, and a form check that has not answered in 5 seconds is `unchecked` too.
@@ -48,14 +48,15 @@ A Google Chrome extension, a native-messaging host and a command, `declarative-t
 - `src/host/`: the native-messaging host, which Chrome starts and which relays between its port and the Unix socket. Its logic is pure; `host.ts` and `main.ts` are the edges.
   - `frame.ts`: `encodeFrame` and `decodeFrames`, Chrome's length-prefixed framing; a declared length over 64 MiB is an error.
   - `lines.ts`: `splitLines` and `finishLines`, the socket's lines with a bound on a line's length; the command reads its response with them too.
-  - `socket-path.ts`: `socketPath`, the socket's path from the environment, which the command shares, and `folderProblem`, whether the socket's folder is only the user's.
-  - `guard.ts`: `isGoogleChromeExecutable`, true only for stable Google Chrome's executable path, and `isExtensionOrigin`.
+  - `socket-path.ts`: `hostsFolder`, `hostSocketPath`, `explicitSocketPath`, `parseInstanceSocketName`, `socketPath`, and `folderProblem`, whether the socket's folder is only the user's.
+  - `guard.ts`: `BROWSERS`, `browserFromExecutable` (true only for stable Google Chrome's or Brave's executable path), and `isExtensionOrigin`.
   - `router.ts`: `route`, a pure transition from the router's state and an event (a client's connection, data, end or close, a message from the extension, a timeout, the port closing) to its next state and effects. Each connection's responses go out in the order of its requests.
   - `claim.ts`: `claimSocket` and `releaseSocket`, how one host of several started at once comes to serve the socket and lets go of it, through the steps of `SocketEdge`: each host makes a claim socket of its own beside the socket, serves only when no other claim answers, and closes the socket before its claim.
   - `host.ts`: `run`, the edge, which checks the parent and the origin, claims and binds the socket, and carries out the router's effects; `processIo` gives it the process's streams.
   - `main.ts`: the entry point, which finds the parent's executable with `/bin/ps`. There is no switch that skips its checks.
 - `src/command/`: the `declarative-tab-groups` command.
   - `arguments.ts`: `parseArguments`, from the arguments to help, the version, a command value or a usage error.
+  - `discover.ts`: `resolveTarget` (pure progressive disambiguation across live browser hosts) and `discoverLiveHosts` (probing and pruning stale sockets under `hosts/`).
   - `help.ts`: the `--help` texts.
   - `output.ts`: `requestFor`, `urlsFromText`, `output`, which renders a response, and `exitStatus`.
   - `run.ts`: `runCommand`, the edge, which reads `--urls-from`, sends one line and reads one, waiting at most `RESPONSE_DEADLINE_MS`, and hands `install` and `uninstall` to `install.ts`; `main.ts` is the entry point.

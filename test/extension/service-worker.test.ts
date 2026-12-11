@@ -125,9 +125,8 @@ const fakeRuntime = (
 const settle = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
-describe("the service worker outside Google Chrome", () => {
+describe("the service worker outside supported browsers", () => {
   for (const [name, brands] of [
-    ["Brave", BRANDS.brave],
     ["Microsoft Edge", BRANDS.edge],
     ["Chromium", BRANDS.chromium],
     ["a browser without userAgentData", undefined],
@@ -140,6 +139,14 @@ describe("the service worker outside Google Chrome", () => {
       assert.deepEqual(recorder.alarms, []);
     });
   }
+});
+
+describe("the service worker in Brave", () => {
+  it("connects at start", () => {
+    const recorder = fakeRuntime(BRANDS.brave);
+    assert.equal(startServiceWorker(recorder.runtime), true);
+    assert.equal(recorder.ports.length, 1);
+  });
 });
 
 describe("the service worker in Google Chrome", () => {

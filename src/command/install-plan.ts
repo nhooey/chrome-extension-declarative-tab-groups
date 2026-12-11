@@ -2,9 +2,10 @@
 // disk: the two links of a user's install, and the ordered steps that make
 // or remove them. `install.ts` looks at the disk and carries the steps out.
 //
-// The links are the host's manifest in Google Chrome's native-messaging
-// folder, the only browser folder this tool writes, and the unpacked
-// extension at a path that stays the same from one package to the next.
+// The links are the host's manifest in Google Chrome's and Brave's
+// native-messaging folders, the only browser folders this tool writes, and
+// the unpacked extension at a path that stays the same from one package to
+// the next.
 
 import { dirname, isAbsolute, join } from "node:path";
 
@@ -51,13 +52,14 @@ const place = (path: string, mark: string): Place => ({
 
 export type Places = {
   readonly hostManifest: Place;
+  readonly braveHostManifest: Place;
   readonly extension: Place;
 };
 
 /**
- * The places of the two links: the host's manifest in
- * `$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/`,
- * and the extension at `${XDG_DATA_HOME:-$HOME/.local/share}/declarative-tab-groups/extension`.
+ * The places of the links: the host's manifest in Google Chrome's and
+ * Brave's native-messaging folders, and the extension at
+ * `${XDG_DATA_HOME:-$HOME/.local/share}/declarative-tab-groups/extension`.
  */
 export const places = (env: Environment): Result<Places, string> => {
   const home = absoluteVariable(env, "HOME");
@@ -70,7 +72,11 @@ export const places = (env: Environment): Result<Places, string> => {
     ok: true,
     value: {
       hostManifest: place(
-        join(home, HOME_LAYOUT.hostManifests, HOST_MANIFEST_FILE),
+        join(home, HOME_LAYOUT.hostManifests.chrome, HOST_MANIFEST_FILE),
+        PACKAGE_HOST_MANIFEST,
+      ),
+      braveHostManifest: place(
+        join(home, HOME_LAYOUT.hostManifests.brave, HOST_MANIFEST_FILE),
         PACKAGE_HOST_MANIFEST,
       ),
       extension: place(
@@ -84,6 +90,7 @@ export const places = (env: Environment): Result<Places, string> => {
 /** The places in the order the steps take them. */
 export const placeList = (at: Places): readonly Place[] => [
   at.hostManifest,
+  at.braveHostManifest,
   at.extension,
 ];
 
@@ -268,16 +275,16 @@ export const describeUninstallStep = (step: UninstallStep): string => {
   }
 };
 
-/** How the user loads the extension in Chrome from its stable path, once. */
+/** How the user loads the extension in Chrome or Brave from its stable path, once. */
 export const loadingInstructions = (extension: string): string =>
-  `To load the extension in Google Chrome, once:
-  1. Open chrome://extensions.
+  `To load the extension in Google Chrome or Brave, once per browser:
+  1. Open chrome://extensions (or brave://extensions).
   2. Turn on "Developer mode", at the top right.
   3. Click "Load unpacked" and choose
      ${extension}
      In the file dialog, Command-Shift-G takes a typed path.
   4. Optionally, for file:// pages: open the extension's "Details" and turn
      on "Allow access to file URLs".
-Then "declarative-tab-groups status" prints the versions of the command,
-the extension and Google Chrome.
+Then "declarative-tab-groups status" (or "--browser brave") prints the
+versions of the command, the extension and the browser.
 `;
