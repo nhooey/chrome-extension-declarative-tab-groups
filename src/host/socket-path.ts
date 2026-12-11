@@ -1,16 +1,17 @@
 // Where the host's socket is, and whether its folder is safe to serve
 // from. Pure: the environment and a folder's metadata in, a path or a
-// problem out. The command finds the socket with the same function.
+// problem out. The command finds the sockets with the same functions.
 
 import { dirname, isAbsolute, join } from "node:path";
 
 import type { Result } from "../protocol/index.ts";
 import { CLAIM_SUFFIX_BYTES } from "./claim.ts";
+import { type Browser, BROWSERS } from "./guard.ts";
 
 /** The variables `socketPath` reads, as `process.env` holds them. */
 export type Environment = { readonly [name: string]: string | undefined };
 
-/** The variable that names the socket's path, overriding the default. */
+/** The variable that names the socket's path, overriding discovery. */
 export const SOCKET_VARIABLE = "DECLARATIVE_TAB_GROUPS_SOCKET";
 
 /**
@@ -29,47 +30,119 @@ const variable = (env: Environment, name: string): string | null => {
   return value === undefined || value === "" ? null : value;
 };
 
-const pathFromEnvironment = (env: Environment): Result<string, string> => {
-  const named = variable(env, SOCKET_VARIABLE);
-  if (named !== null) {
-    return isAbsolute(named)
-      ? { ok: true, value: named }
-      : { ok: false, error: `${SOCKET_VARIABLE} must be an absolute path` };
-  }
+const stateFolder = (env: Environment): Result<string, string> => {
   // The XDG base directory specification has a relative value ignored.
   const state = variable(env, "XDG_STATE_HOME");
   if (state !== null && isAbsolute(state)) {
-    return { ok: true, value: join(state, "declarative-tab-groups/host.sock") };
+    return { ok: true, value: join(state, "declarative-tab-groups") };
   }
   const home = variable(env, "HOME");
   return home !== null && isAbsolute(home)
-    ? {
-        ok: true,
-        value: join(home, ".local/state/declarative-tab-groups/host.sock"),
-      }
+    ? { ok: true, value: join(home, ".local/state/declarative-tab-groups") }
     : {
         ok: false,
         error: `HOME must be an absolute path when neither ${SOCKET_VARIABLE} nor XDG_STATE_HOME is set`,
       };
 };
 
-/**
- * The socket's path: `DECLARATIVE_TAB_GROUPS_SOCKET` when it is set, else
- * `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/host.sock`.
- * A path too long for a Unix socket is a problem, named with its length.
- */
-export const socketPath = (env: Environment): Result<string, string> => {
-  const path = pathFromEnvironment(env);
-  if (!path.ok) {
-    return path;
-  }
-  const bytes = new TextEncoder().encode(path.value).length;
+const checkSocketLength = (path: string): Result<string, string> => {
+  const bytes = new TextEncoder().encode(path).length;
   return bytes > MAX_SOCKET_PATH_BYTES
     ? {
         ok: false,
-        error: `the socket path ${path.value} is ${bytes} bytes long; it may be at most ${MAX_SOCKET_PATH_BYTES}, since a Unix socket path on macOS holds at most ${MAX_UNIX_SOCKET_PATH_BYTES} and the host's claim beside it adds ${CLAIM_SUFFIX_BYTES}`,
+        error: `the socket path ${path} is ${bytes} bytes long; it may be at most ${MAX_SOCKET_PATH_BYTES}, since a Unix socket path on macOS holds at most ${MAX_UNIX_SOCKET_PATH_BYTES} and the host's claim beside it adds ${CLAIM_SUFFIX_BYTES}`,
       }
-    : path;
+    : { ok: true, value: path };
+};
+
+/** The folder holding per-instance host sockets: `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts`. */
+export const hostsFolder = (env: Environment): Result<string, string> => {
+  const base = stateFolder(env);
+  return base.ok ? { ok: true, value: join(base.value, "hosts") } : base;
+};
+
+/** The socket file name for one host instance. */
+export const instanceSocketName = (browser: Browser, pid: number): string =>
+  `${browser}-${pid}.sock`;
+
+const INSTANCE_SOCKET = new RegExp(
+  `^(${BROWSERS.join("|")})-([1-9]\\d*)\\.sock$`,
+);
+
+/** Parses `<browser>-<pid>.sock`, or null for any other file name. */
+export const parseInstanceSocketName = (
+  name: string,
+): { readonly browser: Browser; readonly pid: number } | null => {
+  const match = INSTANCE_SOCKET.exec(name);
+  if (match === null) {
+    return null;
+  }
+  const pid = Number(match[2]);
+  return Number.isSafeInteger(pid)
+    ? { browser: match[1] as Browser, pid }
+    : null;
+};
+
+/**
+ * The explicit socket path from `--socket` or `DECLARATIVE_TAB_GROUPS_SOCKET`,
+ * or null when neither is set (so the command should discover live hosts).
+ */
+export const explicitSocketPath = (
+  env: Environment,
+  override?: string,
+): Result<string | null, string> => {
+  const named = override ?? variable(env, SOCKET_VARIABLE);
+  if (named === null) {
+    return { ok: true, value: null };
+  }
+  if (!isAbsolute(named)) {
+    return {
+      ok: false,
+      error:
+        override !== undefined
+          ? "--socket must be an absolute path"
+          : `${SOCKET_VARIABLE} must be an absolute path`,
+    };
+  }
+  return checkSocketLength(named);
+};
+
+/**
+ * The socket path a host binds: `DECLARATIVE_TAB_GROUPS_SOCKET` when set,
+ * else `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/<browser>-<pid>.sock`.
+ */
+export const hostSocketPath = (
+  env: Environment,
+  browser: Browser,
+  pid: number,
+): Result<string, string> => {
+  const explicit = explicitSocketPath(env);
+  if (!explicit.ok) {
+    return explicit;
+  }
+  if (explicit.value !== null) {
+    return { ok: true, value: explicit.value };
+  }
+  const folder = hostsFolder(env);
+  return folder.ok
+    ? checkSocketLength(join(folder.value, instanceSocketName(browser, pid)))
+    : folder;
+};
+
+/**
+ * The default legacy socket path: `DECLARATIVE_TAB_GROUPS_SOCKET` when set,
+ * else `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/host.sock`.
+ */
+export const socketPath = (env: Environment): Result<string, string> => {
+  const explicit = explicitSocketPath(env);
+  if (!explicit.ok) {
+    return explicit;
+  }
+  if (explicit.value !== null) {
+    return { ok: true, value: explicit.value };
+  }
+  const base = stateFolder(env);
+  return base.ok ? checkSocketLength(join(base.value, "host.sock")) : base;
 };
 
 /** The folder that holds the socket. */

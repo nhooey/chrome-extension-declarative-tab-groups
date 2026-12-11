@@ -11,8 +11,9 @@ import { encode, type Request, validateRequest } from "../protocol/index.ts";
 import { MAX_FRAME_BYTES } from "../host/frame.ts";
 import { INITIAL_LINE_STATE, splitLines } from "../host/lines.ts";
 import { REQUEST_TIMEOUT_MS } from "../host/router.ts";
-import { type Environment, socketPath } from "../host/socket-path.ts";
+import { type Environment, explicitSocketPath } from "../host/socket-path.ts";
 import { parseArguments, type RequestCommand, usageText } from "./arguments.ts";
+import { discoverLiveHosts, resolveTarget } from "./discover.ts";
 import { runSetup, type SetupIo } from "./install.ts";
 import { PROGRAM } from "./help.ts";
 import {
@@ -177,15 +178,53 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
     await write(io.stderr, usageText(request.error.error.message, subcommand));
     return EXIT.usage;
   }
-  const path = socketPath(io.env);
-  if (!path.ok) {
-    await write(io.stderr, usageText(path.error, subcommand));
+  const explicit = explicitSocketPath(io.env, command.socket);
+  if (!explicit.ok) {
+    await write(io.stderr, usageText(explicit.error, subcommand));
     return EXIT.usage;
+  }
+  let targetPath: string;
+  let resolvedBrowser = command.browser;
+  if (explicit.value !== null) {
+    targetPath = explicit.value;
+  } else {
+    const discovered = await discoverLiveHosts(io.env);
+    if (!discovered.ok) {
+      await write(io.stderr, usageText(discovered.error, subcommand));
+      return EXIT.usage;
+    }
+    const target = resolveTarget(discovered.value, {
+      ...(command.browser === undefined ? {} : { browser: command.browser }),
+      ...(command.pid === undefined ? {} : { pid: command.pid }),
+    });
+    if (target.kind === "none") {
+      const result = output(
+        command,
+        { kind: "not-connected", message: target.message },
+        VERSION,
+      );
+      await write(io.stdout, result.stdout);
+      await write(io.stderr, result.stderr);
+      return result.status;
+    }
+    if (target.kind === "ambiguous") {
+      const result = output(
+        command,
+        { kind: "ambiguous-browser", message: target.message },
+        VERSION,
+      );
+      await write(io.stdout, result.stdout);
+      await write(io.stderr, result.stderr);
+      return result.status;
+    }
+    targetPath = target.host.path;
+    resolvedBrowser = target.host.browser;
   }
   const result = output(
     command,
-    await exchange(path.value, request.value, io.deadlineMs),
+    await exchange(targetPath, request.value, io.deadlineMs),
     VERSION,
+    resolvedBrowser,
   );
   await write(io.stdout, result.stdout);
   await write(io.stderr, result.stderr);

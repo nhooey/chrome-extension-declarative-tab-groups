@@ -18,6 +18,9 @@ import { packageRootOf } from "../../src/command/layout.ts";
 const HOST_FOLDER =
   "/home/u/Library/Application Support/Google/Chrome/NativeMessagingHosts";
 const HOST_LINK = `${HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
+const BRAVE_HOST_FOLDER =
+  "/home/u/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts";
+const BRAVE_HOST_LINK = `${BRAVE_HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
 const EXTENSION_LINK = "/home/u/.local/share/declarative-tab-groups/extension";
 const PACKAGE = "/nix/store/new-declarative-tab-groups-0.2.0";
 const OLD_PACKAGE = "/nix/store/old-declarative-tab-groups-0.1.0";
@@ -35,10 +38,10 @@ const at = (() => {
   return found.value;
 })();
 
-const [hostLink, extensionLink] = linksTo(PACKAGE, placeList(at)) as [
-  Link,
-  Link,
-];
+const [hostLink, braveHostLink, extensionLink] = linksTo(
+  PACKAGE,
+  placeList(at),
+) as [Link, Link, Link];
 
 /** A view of a link whose folder and target are there, with `entry` at its path. */
 const view = (link: Link, entry: Entry): InstallView => ({
@@ -49,11 +52,16 @@ const view = (link: Link, entry: Entry): InstallView => ({
 });
 
 describe("places", () => {
-  it("puts the host manifest in Google Chrome's folder and the extension under the data folder", () => {
+  it("puts the host manifest in Google Chrome's and Brave's folders and the extension under the data folder", () => {
     assert.deepEqual(at, {
       hostManifest: {
         path: HOST_LINK,
         folder: HOST_FOLDER,
+        mark: "share/declarative-tab-groups/native-messaging-host/io.github.nhooey.declarative_tab_groups.json",
+      },
+      braveHostManifest: {
+        path: BRAVE_HOST_LINK,
+        folder: BRAVE_HOST_FOLDER,
         mark: "share/declarative-tab-groups/native-messaging-host/io.github.nhooey.declarative_tab_groups.json",
       },
       extension: {
@@ -63,8 +71,8 @@ describe("places", () => {
       },
     });
     assert.deepEqual(
-      [hostLink.target, extensionLink.target],
-      [HOST_MANIFEST, EXTENSION],
+      [hostLink.target, braveHostLink.target, extensionLink.target],
+      [HOST_MANIFEST, HOST_MANIFEST, EXTENSION],
     );
   });
 

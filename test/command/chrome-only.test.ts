@@ -1,5 +1,5 @@
-// The install code and the Home Manager module name no browser folder but
-// Google Chrome's: they never write where another browser reads.
+// The install code and the Home Manager module name no browser folders but
+// Google Chrome's and Brave's: they never write where another browser reads.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ const FILES = [
 ] as const;
 
 const OTHER_BROWSERS =
-  /\b(?:BraveSoftware|Brave|Chromium|Microsoft Edge|Chrome Beta|Chrome Canary|Chrome Dev|Arc|Vivaldi|Opera)\b/;
+  /\b(?:Chromium|Microsoft Edge|Chrome Beta|Chrome Canary|Chrome Dev|Brave Beta|Brave Nightly|Arc|Vivaldi|Opera)\b/;
 
 const read = (path: string): string =>
   readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
@@ -28,15 +28,15 @@ describe("the install code and the Home Manager module", () => {
     });
   });
 
-  it("name one Application Support folder, Google Chrome's native-messaging folder", () => {
+  it("name only Google Chrome's and Brave's native-messaging folders", () => {
     const folders = FILES.flatMap((path) =>
       [...read(path).matchAll(/Application Support(?:\/[\w.-]+)+/g)].map(
         (match) => match[0],
       ),
     );
-    assert.deepEqual(
-      [...new Set(folders)],
-      ["Application Support/Google/Chrome/NativeMessagingHosts"],
-    );
+    assert.deepEqual([...new Set(folders)].toSorted(), [
+      "Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts",
+      "Application Support/Google/Chrome/NativeMessagingHosts",
+    ]);
   });
 });

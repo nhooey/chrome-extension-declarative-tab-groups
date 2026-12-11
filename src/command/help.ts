@@ -1,5 +1,6 @@
 // The command's `--help` texts, for the command and for each subcommand.
 
+import { BROWSERS } from "../host/guard.ts";
 import { COLORS } from "../protocol/index.ts";
 
 export const PROGRAM = "declarative-tab-groups";
@@ -43,7 +44,7 @@ ${SUCCESS}
      seconds, or the host has no connection to the extension, as when
      Chrome is not running`;
 
-export const MAIN_HELP = `${PROGRAM}: set or read the tabs of a named Google Chrome tab group
+export const MAIN_HELP = `${PROGRAM}: set or read the tabs of a named Google Chrome or Brave tab group
 
 Usage:
   ${PROGRAM} <command> [<option>...]
@@ -52,7 +53,7 @@ Usage:
 Commands:
   set         make a group hold exactly the given pages, in order
   get         print a group's pages, one URL per line
-  status      print the versions of the command, the extension and Chrome
+  status      print the versions of the command, the extension and the browser
   install     link the native host and the extension for this user
   uninstall   remove those links
 
@@ -61,11 +62,13 @@ Options:
                command's own help
   --version    print the command's version
 
-The commands set, get and status send one request to the native host on
-its socket, $DECLARATIVE_TAB_GROUPS_SOCKET when that is set, else
-\${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/host.sock,
-wait at most 130 seconds for the answer, and print it. The command never
-starts Chrome or any other program, and never retries.
+The commands set, get and status discover live native-messaging hosts under
+\${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/ (or use
+--socket / $DECLARATIVE_TAB_GROUPS_SOCKET directly). When one host matches,
+it is used automatically; when several match, the command fails and lists
+the flags needed to disambiguate (--browser, --pid, or --socket). It waits
+at most 130 seconds for the answer, never starts Chrome, Brave or any other
+program, and never retries.
 
 ${ALL_EXIT_STATUSES}
 
@@ -84,6 +87,9 @@ active. With no URL the group is emptied. A tab holding a form the user has
 not submitted is kept open, and listed.
 
 Options:
+  --browser <name>     narrow to one browser: ${BROWSERS.join(", ")} (only needed when ambiguous)
+  --pid <pid>          narrow to one host process ID (only needed when ambiguous)
+  --socket <path>      connect directly to this Unix socket path
   --group <title>      the group's title, matched exactly (required)
   --color <colour>     the group's colour: ${COLORS.join(", ")}
   --create-window      when the group is new and no window can hold it, open
@@ -111,12 +117,15 @@ Example:
 export const GET_HELP = `${PROGRAM} get: print a named tab group's pages
 
 Usage:
-  ${PROGRAM} get --group <title> [--json]
+  ${PROGRAM} get --group <title> [--browser <name>] [--pid <pid>] [--socket <path>] [--json]
 
 Prints the URL of each of the group's tabs, one per line, in order, without
 the extension's own pages.
 
 Options:
+  --browser <name>  narrow to one browser: ${BROWSERS.join(", ")} (only needed when ambiguous)
+  --pid <pid>       narrow to one host process ID (only needed when ambiguous)
+  --socket <path>   connect directly to this Unix socket path
   --group <title>   the group's title, matched exactly (required)
   --json            print the response exactly as the host sent it; when no
                     host answers, the not-connected failure the command
@@ -129,19 +138,22 @@ Example:
   ${PROGRAM} get --group Reading
 `;
 
-export const STATUS_HELP = `${PROGRAM} status: print the versions of the command, the extension and Chrome
+export const STATUS_HELP = `${PROGRAM} status: print the versions of the command, the extension and the browser
 
 Usage:
-  ${PROGRAM} status [--json]
+  ${PROGRAM} status [--browser <name>] [--pid <pid>] [--socket <path>] [--json]
 
 An answer shows that the whole path, from the socket through the host to the
 extension, works.
 
 Options:
-  --json        print the response exactly as the host sent it; when no host
-                answers, the not-connected failure the command makes in its
-                place
-  -h, --help    print this help
+  --browser <name>  narrow to one browser: ${BROWSERS.join(", ")} (only needed when ambiguous)
+  --pid <pid>       narrow to one host process ID (only needed when ambiguous)
+  --socket <path>   connect directly to this Unix socket path
+  --json            print the response exactly as the host sent it; when no host
+                    answers, the not-connected failure the command makes in its
+                    place
+  -h, --help        print this help
 
 ${EXIT_STATUSES}
 
@@ -154,12 +166,14 @@ export const INSTALL_HELP = `${PROGRAM} install: link the native host and the ex
 Usage:
   ${PROGRAM} install [--dry-run]
 
-Links two files of the package this command belongs to, found from the
-command's own location, then prints how to load the extension in Chrome:
+Links three files of the package this command belongs to, found from the
+command's own location, then prints how to load the extension in Chrome
+and Brave:
 
   - the native host's manifest, into
-    ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/,
-    where Google Chrome looks for it;
+    ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/ and
+    ~/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/,
+    where Google Chrome and Brave look for it;
   - the unpacked extension, at
     \${XDG_DATA_HOME:-~/.local/share}/declarative-tab-groups/extension,
     a path that stays the same when the package is updated.

@@ -10,6 +10,8 @@ import type { Entry } from "../../src/command/install-plan.ts";
 const HOME = "/home/u";
 const HOST_FOLDER = `${HOME}/Library/Application Support/Google/Chrome/NativeMessagingHosts`;
 const HOST_LINK = `${HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
+const BRAVE_HOST_FOLDER = `${HOME}/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts`;
+const BRAVE_HOST_LINK = `${BRAVE_HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
 const DATA_FOLDER = `${HOME}/.local/share/declarative-tab-groups`;
 const EXTENSION_LINK = `${DATA_FOLDER}/extension`;
 const PACKAGE = "/nix/store/p-declarative-tab-groups";
@@ -90,6 +92,8 @@ describe("install", () => {
     assert.equal(result.stderr, "");
     assert.deepEqual(changes, [
       `link ${HOST_LINK} ${HOST_MANIFEST}`,
+      `make-folder ${BRAVE_HOST_FOLDER}`,
+      `link ${BRAVE_HOST_LINK} ${HOST_MANIFEST}`,
       `make-folder ${DATA_FOLDER}`,
       `link ${EXTENSION_LINK} ${EXTENSION}`,
     ]);
@@ -110,6 +114,8 @@ describe("install", () => {
           "--dry-run: nothing is changed",
           `make folder ${HOST_FOLDER}`,
           `link ${HOST_LINK} -> ${HOST_MANIFEST}`,
+          `make folder ${BRAVE_HOST_FOLDER}`,
+          `link ${BRAVE_HOST_LINK} -> ${HOST_MANIFEST}`,
           `make folder ${DATA_FOLDER}`,
           `link ${EXTENSION_LINK} -> ${EXTENSION}`,
           "",
@@ -145,6 +151,8 @@ describe("install", () => {
       commandLink,
       [HOST_FOLDER, { kind: "folder" }],
       [HOST_LINK, { kind: "link", target: HOST_MANIFEST }],
+      [BRAVE_HOST_FOLDER, { kind: "folder" }],
+      [BRAVE_HOST_LINK, { kind: "link", target: HOST_MANIFEST }],
       [DATA_FOLDER, { kind: "folder" }],
       [EXTENSION_LINK, { kind: "link", target: old }],
     ]);
@@ -157,7 +165,7 @@ describe("install", () => {
     assert.match(
       result.stdout,
       new RegExp(
-        `^keep link ${HOST_LINK} -> ${HOST_MANIFEST}\nreplace link ${EXTENSION_LINK} -> ${old} with -> ${EXTENSION}\n`,
+        `^keep link ${HOST_LINK} -> ${HOST_MANIFEST}\nkeep link ${BRAVE_HOST_LINK} -> ${HOST_MANIFEST}\nreplace link ${EXTENSION_LINK} -> ${old} with -> ${EXTENSION}\n`,
       ),
     );
   });
@@ -199,7 +207,7 @@ describe("uninstall", () => {
     ]);
     const result = await setup("uninstall", false, files);
     assert.deepEqual(result, {
-      stdout: `leave ${HOST_LINK}: it is a file, not this tool's link\nremove link ${EXTENSION_LINK} -> ${EXTENSION}\n`,
+      stdout: `leave ${HOST_LINK}: it is a file, not this tool's link\nnothing at ${BRAVE_HOST_LINK}\nremove link ${EXTENSION_LINK} -> ${EXTENSION}\n`,
       stderr: "",
       status: 0,
     });
@@ -213,7 +221,7 @@ describe("uninstall", () => {
     const result = await setup("uninstall", true, files);
     assert.equal(
       result.stdout,
-      `--dry-run: nothing is changed\nnothing at ${HOST_LINK}\nremove link ${EXTENSION_LINK} -> ${EXTENSION}\n`,
+      `--dry-run: nothing is changed\nnothing at ${HOST_LINK}\nnothing at ${BRAVE_HOST_LINK}\nremove link ${EXTENSION_LINK} -> ${EXTENSION}\n`,
     );
     assert.deepEqual(changes, []);
   });

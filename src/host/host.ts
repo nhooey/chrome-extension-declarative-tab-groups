@@ -29,7 +29,7 @@ import {
   encodeFrame,
   INITIAL_FRAME_STATE,
 } from "./frame.ts";
-import { isExtensionOrigin, isGoogleChromeExecutable } from "./guard.ts";
+import { browserFromExecutable, isExtensionOrigin } from "./guard.ts";
 import {
   type ClientId,
   INITIAL_ROUTER_STATE,
@@ -41,8 +41,8 @@ import {
 import {
   type Environment,
   folderProblem,
+  hostSocketPath,
   socketFolder,
-  socketPath,
 } from "./socket-path.ts";
 
 /** Everything the host takes from its process, so a test can supply it. */
@@ -51,6 +51,7 @@ export type HostIo = {
   readonly args: readonly string[];
   readonly env: Environment;
   readonly uid: number;
+  readonly pid?: number;
   readonly byteOrder: ByteOrder;
   readonly stdin: Readable;
   readonly stdout: Writable;
@@ -73,6 +74,7 @@ export const processIo = (
   args: process.argv.slice(2),
   env: process.env,
   uid: process.getuid?.() ?? -1,
+  pid: process.pid,
   byteOrder,
   stdin: process.stdin,
   stdout: process.stdout,
@@ -298,9 +300,10 @@ export const run = async (io: HostIo): Promise<number> => {
   };
 
   const parent = await io.parentExecutable().catch(() => null);
-  if (!isGoogleChromeExecutable(parent)) {
+  const browser = browserFromExecutable(parent);
+  if (browser === null) {
     report(
-      `refusing to serve: the browser that started the host is not Google Chrome (${parent ?? "unknown"})`,
+      `refusing to serve: the browser that started the host is neither Google Chrome nor Brave (${parent ?? "unknown"})`,
     );
     return refuse("not-google-chrome");
   }
@@ -310,7 +313,7 @@ export const run = async (io: HostIo): Promise<number> => {
     );
     return 1;
   }
-  const path = socketPath(io.env);
+  const path = hostSocketPath(io.env, browser, io.pid ?? process.pid);
   if (!path.ok) {
     report(path.error);
     return 1;

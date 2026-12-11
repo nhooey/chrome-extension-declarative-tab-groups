@@ -1,30 +1,30 @@
 # declarative-tab-groups
 
-A Manifest V3 Google Chrome extension, a native-messaging host and a command, `declarative-tab-groups`, that let any local program set the exact tabs of a named Chrome tab group: the program gives the group's title and an ordered list of URLs, and the group then holds exactly those pages, in that order, with no window raised or focused. It is for Google Chrome on macOS only.
+A Manifest V3 Google Chrome and Brave extension, a native-messaging host and a command, `declarative-tab-groups`, that let any local program set the exact tabs of a named tab group: the program gives the group's title and an ordered list of URLs, and the group then holds exactly those pages, in that order, with no window raised or focused. It is for Google Chrome and Brave on macOS.
 
 A program can run the command, or talk to the host directly by [the protocol](docs/protocol.md).
 
 ## What it guarantees
 
 - **It never takes focus.** No window is raised or focused, and no requested page becomes the active tab. The one tab it ever makes active is the group's [status page](#the-status-page), and only in place of an active tab the request closes.
-- **Google Chrome only.** The extension does nothing in any other browser, Chromium-based ones such as Brave included, and the host serves only stable Google Chrome; see [the Chrome-only guards](#the-chrome-only-guards).
+- **Google Chrome and Brave only.** The extension does nothing in any other browser (such as Edge or plain Chromium), and each host serves its own per-instance socket (`<browser>-<pid>.sock` under `hosts/`), so multiple Chrome profiles and Brave instances coexist cleanly; see [the browser guards](#the-browser-guards).
 - **Unsubmitted forms are kept.** A tab whose page holds text the user typed and has not submitted, such as a half-written comment, stays open, and the response lists it.
 - **The group never disappears.** Chrome deletes a group when its last tab closes; a request always leaves the group a tab while its pages are replaced, and an emptied group holds a page of the extension's that names it.
 
 ## Requirements
 
 - macOS.
-- Google Chrome 126 or later, the stable channel.
+- Google Chrome 126 or later (stable) and/or Brave (stable).
 - Nix, with flakes, to build and install the package.
 
 ## Installing
 
-The package holds the command, `bin/declarative-tab-groups`; the native host, `libexec/declarative-tab-groups-host`, which only Chrome runs; the host's manifest, which tells Chrome where the host is and which extension may start it; and the unpacked extension. Installing links two of them for the user:
+The package holds the command, `bin/declarative-tab-groups`; the native host, `libexec/declarative-tab-groups-host`, which only Chrome and Brave run; the host's manifest, which tells each browser where the host is and which extension may start it; and the unpacked extension. Installing links three of them for the user:
 
-- the host's manifest into `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`, where Google Chrome looks for it;
+- the host's manifest into `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` and `~/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/`;
 - the unpacked extension at `${XDG_DATA_HOME:-~/.local/share}/declarative-tab-groups/extension`, a path that stays the same when the package is updated.
 
-Then the extension is loaded in Chrome once, by hand, as [Loading the extension](#loading-the-extension) shows.
+Then the extension is loaded in Chrome and/or Brave once, by hand, as [Loading the extension](#loading-the-extension) shows.
 
 ### With Home Manager
 
@@ -58,14 +58,14 @@ The links point into the package's own folder in the Nix store, so run `declarat
 
 ### Loading the extension
 
-Once, in Google Chrome:
+Once, in Google Chrome and/or Brave:
 
-1. Open `chrome://extensions`.
+1. Open `chrome://extensions` (or `brave://extensions`).
 2. Turn on **Developer mode**, at the top right.
 3. Click **Load unpacked** and choose `~/.local/share/declarative-tab-groups/extension`, or the same folder under `$XDG_DATA_HOME` when that is set. In the file dialog, Command-Shift-G takes a typed path.
 4. Optionally, for `file://` pages: open the extension's **Details** and turn on **Allow access to file URLs**. While it is off, a request with a `file://` URL fails with `invalid-request` and changes nothing.
 
-The extension's ID is `hgooabdnifmafojdaabifdnombnflfii`, the one ID the host's manifest allows. Within about 30 seconds the extension connects to the host, and `declarative-tab-groups status` answers.
+The extension's ID is `hgooabdnifmafojdaabifdnombnflfii`, the one ID the host's manifest allows. Within about 30 seconds the extension connects to the host, and `declarative-tab-groups status` (or `declarative-tab-groups status --browser brave`) answers.
 
 ## Using the command
 
@@ -90,10 +90,11 @@ declarative-tab-groups get --group Reading
 declarative-tab-groups set --group Reading
 ```
 
-Print the versions of the command, the extension and Google Chrome, which shows that the whole path works:
+Print the versions of the command, the extension and the browser (when only one browser instance is running, no `--browser` flag is needed; pass `--browser`, `--pid`, or `--socket` only when multiple instances are connected):
 
 ```sh
 declarative-tab-groups status
+declarative-tab-groups status --browser brave
 ```
 
 | Exit status | Meaning                                                                                                                                                                                                                                  |
@@ -136,17 +137,15 @@ The status page is the only tab the extension ever makes active, and only when t
 
 ## The host
 
-Google Chrome starts the native-messaging host, `libexec/declarative-tab-groups-host` in the package, when the extension connects to it, and the host relays requests between a Unix socket and the extension. The socket is `$DECLARATIVE_TAB_GROUPS_SOCKET` when that is set, else `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/host.sock`, in a folder only the user can enter. When several hosts start at once, as when more than one Chrome profile has the extension, at most one serves, and the others refuse with `socket-in-use`.
+Google Chrome or Brave starts the native-messaging host, `libexec/declarative-tab-groups-host` in the package, when the extension connects to it, and the host relays requests between a Unix socket and the extension. The socket is `$DECLARATIVE_TAB_GROUPS_SOCKET` when that is set, else `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/<browser>-<pid>.sock`, in a folder only the user can enter. Because each host process binds its own per-instance socket, multiple Chrome profiles and Brave instances can stay connected at the same time; the command discovers live sockets automatically, uses the sole match with no extra flags, and returns `ambiguous-browser` listing `--browser` / `--pid` / `--socket` choices whenever more than one host matches.
 
-## The Chrome-only guards
+## The browser guards
 
 Three checks keep every other browser out:
 
-- **The extension** reads the browser's brand list when its service worker starts, and does nothing at all unless the list names Google Chrome.
-- **The host** looks up the executable of the process that started it, the browser's main process, and serves only when that is stable Google Chrome, `…/Google Chrome.app/Contents/MacOS/Google Chrome`; otherwise it answers `not-google-chrome` and exits. It serves only this tool's extension, whose origin Chrome passes it.
-- **Installing** writes only Google Chrome's native-messaging folder, `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`.
-
-Brave, among other browsers, reads Google Chrome's native-messaging folder too, so the manifest being there does not keep Brave from starting the host: the host's check of its parent is what refuses it.
+- **The extension** reads the browser's brand list when its service worker starts, and does nothing at all unless the list names Google Chrome or Brave.
+- **The host** looks up the executable of the process that started it, the browser's main process, and serves only when that is stable Google Chrome (`…/Google Chrome.app/Contents/MacOS/Google Chrome`) or stable Brave (`…/Brave Browser.app/Contents/MacOS/Brave Browser`); otherwise it answers `not-google-chrome` and exits. It serves only this tool's extension, whose origin the browser passes it.
+- **Installing** writes only Google Chrome's and Brave's native-messaging folders (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` and `~/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/`).
 
 ## When `status` finds something missing
 

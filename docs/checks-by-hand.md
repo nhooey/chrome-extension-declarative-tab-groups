@@ -33,11 +33,12 @@ They assume the package is installed, the extension is loaded from its stable pa
 
 ## Browser guard
 
-| Step                                                                                                                                                | Expected                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Load the unpacked extension in Brave, or another Chromium browser, and run `declarative-tab-groups status`.                                         | The extension does nothing in that browser: it opens no connection, and no tab or group changes. |
-| In Brave, run `chrome.runtime.connectNative("io.github.nhooey.declarative_tab_groups").onMessage.addListener(console.log)` in the worker's console. | It logs the host's hello, `{ hello: { refused: "not-google-chrome" } }`, and the host exits.     |
-| Quit Google Chrome, and start it from the Dock; then from a copy in `~/Applications`; then let it update and relaunch.                              | Each time, within about 30 seconds, `status` exits 0.                                            |
+| Step                                                                                                                                                                  | Expected                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Load the unpacked extension in Brave and Google Chrome at the same time, and run `declarative-tab-groups status` and `declarative-tab-groups status --browser brave`. | Both exit 0, reporting Google Chrome and Brave independently without colliding on a socket.      |
+| Load the unpacked extension in Edge or plain Chromium, and run `declarative-tab-groups status`.                                                                       | The extension does nothing in that browser: it opens no connection, and no tab or group changes. |
+| In Edge or plain Chromium, run `chrome.runtime.connectNative("io.github.nhooey.declarative_tab_groups").onMessage.addListener(console.log)` in the worker's console.  | It logs the host's hello, `{ hello: { refused: "not-google-chrome" } }`, and the host exits.     |
+| Quit Google Chrome, and start it from the Dock; then from a copy in `~/Applications`; then let it update and relaunch.                                                | Each time, within about 30 seconds, `status` exits 0.                                            |
 
 ## Connection
 

@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  explicitSocketPath,
   folderProblem,
+  hostSocketPath,
+  hostsFolder,
+  instanceSocketName,
   MAX_SOCKET_PATH_BYTES,
+  parseInstanceSocketName,
   socketFolder,
   socketPath,
 } from "../../src/host/socket-path.ts";
 
 const ok = (value: string) => ({ ok: true, value });
 
-describe("socketPath", () => {
+describe("socketPath and per-instance host sockets", () => {
   it("is DECLARATIVE_TAB_GROUPS_SOCKET when that is set", () => {
     assert.deepEqual(
       socketPath({
@@ -20,6 +25,52 @@ describe("socketPath", () => {
       }),
       ok("/run/x.sock"),
     );
+    assert.deepEqual(
+      hostSocketPath(
+        {
+          DECLARATIVE_TAB_GROUPS_SOCKET: "/run/x.sock",
+          XDG_STATE_HOME: "/state",
+        },
+        "brave",
+        1234,
+      ),
+      ok("/run/x.sock"),
+    );
+    assert.deepEqual(
+      explicitSocketPath({ HOME: "/home/a" }, "/run/custom.sock"),
+      ok("/run/custom.sock"),
+    );
+    assert.deepEqual(explicitSocketPath({ HOME: "/home/a" }), {
+      ok: true,
+      value: null,
+    });
+  });
+
+  it("places per-instance sockets under hosts/<browser>-<pid>.sock", () => {
+    assert.deepEqual(
+      hostsFolder({ XDG_STATE_HOME: "/state", HOME: "/home/a" }),
+      ok("/state/declarative-tab-groups/hosts"),
+    );
+    assert.deepEqual(
+      hostSocketPath({ XDG_STATE_HOME: "/state" }, "chrome", 4120),
+      ok("/state/declarative-tab-groups/hosts/chrome-4120.sock"),
+    );
+    assert.deepEqual(
+      hostSocketPath({ HOME: "/home/a" }, "brave", 5012),
+      ok("/home/a/.local/state/declarative-tab-groups/hosts/brave-5012.sock"),
+    );
+    assert.equal(instanceSocketName("brave", 77), "brave-77.sock");
+    assert.deepEqual(parseInstanceSocketName("chrome-123.sock"), {
+      browser: "chrome",
+      pid: 123,
+    });
+    assert.deepEqual(parseInstanceSocketName("brave-456.sock"), {
+      browser: "brave",
+      pid: 456,
+    });
+    assert.equal(parseInstanceSocketName("host.sock"), null);
+    assert.equal(parseInstanceSocketName("edge-123.sock"), null);
+    assert.equal(parseInstanceSocketName("chrome-0.sock"), null);
   });
 
   it("is under XDG_STATE_HOME when that is set", () => {

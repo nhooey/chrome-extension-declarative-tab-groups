@@ -19,6 +19,7 @@ import {
 
 const setCommand: RequestCommand = {
   command: "set",
+  browser: "chrome",
   group: "Reading",
   createWindow: false,
   urls: { kind: "arguments", urls: [] },
@@ -95,13 +96,19 @@ describe("requestFor", () => {
 
   it("builds get and status", () => {
     assert.deepEqual(
-      requestFor({ command: "get", group: "Reading", json: false }, []),
+      requestFor(
+        { command: "get", browser: "chrome", group: "Reading", json: false },
+        [],
+      ),
       { protocol: 1, command: "get", group: "Reading" },
     );
-    assert.deepEqual(requestFor({ command: "status", json: true }, []), {
-      protocol: 1,
-      command: "status",
-    });
+    assert.deepEqual(
+      requestFor({ command: "status", browser: "chrome", json: true }, []),
+      {
+        protocol: 1,
+        command: "status",
+      },
+    );
   });
 });
 
@@ -186,6 +193,7 @@ describe("output", () => {
   it("renders get as one URL per line, and status as the versions", () => {
     const get: RequestCommand = {
       command: "get",
+      browser: "chrome",
       group: "Reading",
       json: false,
     };
@@ -194,9 +202,20 @@ describe("output", () => {
       "https://example.com/\nfile:///tmp/notes.html\n",
     );
     assert.equal(
-      output({ command: "status", json: false }, line(statusSuccess), "0.2.0")
-        .stdout,
+      output(
+        { command: "status", browser: "chrome", json: false },
+        line(statusSuccess),
+        "0.2.0",
+      ).stdout,
       "declarative-tab-groups 0.2.0\nextension 0.1.0\nGoogle Chrome 142.0.7444.176\n",
+    );
+    assert.equal(
+      output(
+        { command: "status", browser: "brave", json: false },
+        line(statusSuccess),
+        "0.2.0",
+      ).stdout,
+      "declarative-tab-groups 0.2.0\nextension 0.1.0\nBrave 142.0.7444.176\n",
     );
   });
 
@@ -220,7 +239,7 @@ describe("output", () => {
       '{ "protocol": 1, "ok": true, "command": "status", "extension": "0.1.0", "chrome": "1" }';
     assert.deepEqual(
       output(
-        { command: "status", json: true },
+        { command: "status", browser: "chrome", json: true },
         { kind: "line", line: received },
         "0.1.0",
       ),
@@ -231,7 +250,11 @@ describe("output", () => {
   it("stands in with not-connected when nothing answered", () => {
     const outcome = { kind: "not-connected" as const, message: "no host" };
     assert.deepEqual(
-      output({ command: "status", json: false }, outcome, "0.1.0"),
+      output(
+        { command: "status", browser: "chrome", json: false },
+        outcome,
+        "0.1.0",
+      ),
       {
         stdout: "",
         stderr: "declarative-tab-groups: not-connected: no host\n",
@@ -239,8 +262,25 @@ describe("output", () => {
       },
     );
     assert.equal(
-      output({ command: "status", json: true }, outcome, "0.1.0").stdout,
+      output(
+        { command: "status", browser: "chrome", json: true },
+        outcome,
+        "0.1.0",
+      ).stdout,
       encode(failure("not-connected", "no host")),
+    );
+    assert.deepEqual(
+      output(
+        { command: "status", json: false },
+        { kind: "ambiguous-browser", message: "2 browser instances" },
+        "0.1.0",
+      ),
+      {
+        stdout: "",
+        stderr:
+          "declarative-tab-groups: ambiguous-browser: 2 browser instances\n",
+        status: 1,
+      },
     );
   });
 

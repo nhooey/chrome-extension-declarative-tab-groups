@@ -5,7 +5,7 @@
 // added in the worker's first turn, as Chrome requires to wake it for an
 // event.
 
-import { type Brand, chromeVersion } from "./browser.ts";
+import { type Brand, browserVersion } from "./browser.ts";
 import { startServiceWorker } from "./service-worker.ts";
 import { narrowTabStrip } from "./tab-strip.ts";
 
@@ -61,7 +61,7 @@ startServiceWorker({
     },
     versions: async () => ({
       extension: chrome.runtime.getManifest().version,
-      chrome: chromeVersion(
+      chrome: browserVersion(
         (await userAgentData?.getHighEntropyValues(["fullVersionList"]))
           ?.fullVersionList,
         userAgentData?.brands ?? [],

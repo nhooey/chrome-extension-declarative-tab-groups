@@ -47,6 +47,8 @@ describe("parseArguments: set", () => {
     assert.deepEqual(
       parseArguments([
         "set",
+        "--browser",
+        "brave",
         "--group=Read later",
         "--color",
         "blue",
@@ -60,6 +62,7 @@ describe("parseArguments: set", () => {
         kind: "run",
         command: {
           command: "set",
+          browser: "brave",
           group: "Read later",
           color: "blue",
           createWindow: true,
@@ -135,6 +138,26 @@ describe("parseArguments: set", () => {
       "--json takes no value",
     );
     assert.equal(
+      usageError(["set", "--group", "g", "--browser", "edge"]),
+      '--browser must be one of chrome, brave, not "edge"',
+    );
+    assert.equal(
+      usageError(["set", "--group", "g", "--pid", "0"]),
+      '--pid must be a positive integer, not "0"',
+    );
+    assert.equal(
+      usageError([
+        "set",
+        "--group",
+        "g",
+        "--socket",
+        "/tmp/x.sock",
+        "--browser",
+        "brave",
+      ]),
+      "--socket cannot be combined with --browser or --pid",
+    );
+    assert.equal(
       usageError(["set", "--group", "g", "--focus"]),
       "unknown option --focus",
     );
@@ -145,11 +168,44 @@ describe("parseArguments: get and status", () => {
   it("parses get and status", () => {
     assert.deepEqual(parseArguments(["get", "--group", "Reading"]), {
       kind: "run",
-      command: { command: "get", group: "Reading", json: false },
+      command: {
+        command: "get",
+        group: "Reading",
+        json: false,
+      },
     });
+    assert.deepEqual(
+      parseArguments([
+        "get",
+        "--browser",
+        "brave",
+        "--pid",
+        "42",
+        "--group",
+        "Reading",
+      ]),
+      {
+        kind: "run",
+        command: {
+          command: "get",
+          browser: "brave",
+          pid: 42,
+          group: "Reading",
+          json: false,
+        },
+      },
+    );
     assert.deepEqual(parseArguments(["status", "--json"]), {
       kind: "run",
       command: { command: "status", json: true },
+    });
+    assert.deepEqual(parseArguments(["status", "--browser=brave"]), {
+      kind: "run",
+      command: { command: "status", browser: "brave", json: false },
+    });
+    assert.deepEqual(parseArguments(["status", "--socket=/tmp/s.sock"]), {
+      kind: "run",
+      command: { command: "status", socket: "/tmp/s.sock", json: false },
     });
   });
 

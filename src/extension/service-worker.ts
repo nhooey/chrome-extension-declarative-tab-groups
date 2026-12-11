@@ -10,7 +10,7 @@ import {
   type RequestEnvelope,
   type ResponseEnvelope,
 } from "../protocol/index.ts";
-import { type Brand, isGoogleChrome } from "./browser.ts";
+import { type Brand, isSupportedBrowser } from "./browser.ts";
 import { handleRequest, queueKey, type Services } from "./commands.ts";
 import {
   type ConnectionEvent,
@@ -74,12 +74,13 @@ const post = (port: NativePort | null, envelope: ResponseEnvelope): void => {
 };
 
 /**
- * Starts the worker in Google Chrome: listens for Chrome's start, install
- * and the reconnect alarm, and connects to the native host. In any other
- * browser it does nothing at all and returns false.
+ * Starts the worker in a supported browser (Google Chrome or Brave):
+ * listens for browser start, install and the reconnect alarm, and connects
+ * to the native host. In any other browser it does nothing at all and
+ * returns false.
  */
 export const startServiceWorker = (runtime: WorkerRuntime): boolean => {
-  if (runtime.brands === undefined || !isGoogleChrome(runtime.brands)) {
+  if (runtime.brands === undefined || !isSupportedBrowser(runtime.brands)) {
     return false;
   }
   let state: ConnectionState = INITIAL_STATE;
