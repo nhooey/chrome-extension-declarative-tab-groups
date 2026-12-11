@@ -1,9 +1,11 @@
 # The Home Manager module, the flake's `homeManagerModules.default`. It
-# makes the links `declarative-tab-groups install` makes, through
-# `home.file`: the native host's manifest in Google Chrome's and Brave's
-# native-messaging folders, and the unpacked extension at a path that stays
-# the same from one package to the next. A function of the flake's
-# `packages`, so `package` defaults to this flake's for the system.
+# makes the links `declarative-tab-groups install` makes: the native host's
+# manifest in Google Chrome's and Brave's native-messaging folders through
+# `home.file`, and the unpacked extension in `xdg.dataFile` with
+# `recursive = true` so the extension folder is a real directory holding
+# per-file symlinks (preventing macOS's NSOpenPanel from resolving a
+# directory symlink to an immutable /nix/store path). A function of the
+# flake's `packages`, so `package` defaults to this flake's for the system.
 packages:
 {
   config,
@@ -43,8 +45,11 @@ in
     home.file = {
       "${layout.home.hostManifests.chrome}/${manifestFile}".source = manifestSource;
       "${layout.home.hostManifests.brave}/${manifestFile}".source = manifestSource;
-      "${config.xdg.dataHome}/${layout.home.extension}".source =
-        "${cfg.package}/${layout.package.extension}";
+    };
+
+    xdg.dataFile."${layout.home.extension}" = {
+      source = "${cfg.package}/${layout.package.extension}";
+      recursive = true;
     };
   };
 }

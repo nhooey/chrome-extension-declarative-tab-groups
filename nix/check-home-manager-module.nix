@@ -1,7 +1,8 @@
 # The flake's `home-manager-module` check: evaluates the Home Manager module
 # without Home Manager, against stand-ins for the options it sets, and
-# builds an empty output only when, enabled, it yields exactly the package
-# and the two links, and, disabled, nothing.
+# builds an empty output only when, enabled, it yields exactly the package,
+# the native-messaging manifest links, and the recursive xdg.dataFile
+# extension directory, and, disabled, nothing.
 {
   lib,
   pkgs,
@@ -31,9 +32,19 @@ let
         );
         default = { };
       };
-      xdg.dataHome = lib.mkOption {
-        type = lib.types.str;
-        default = "/home/u/.local/share";
+      xdg.dataFile = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              source = lib.mkOption { type = lib.types.path; };
+              recursive = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+              };
+            };
+          }
+        );
+        default = { };
       };
     };
   };
@@ -53,6 +64,12 @@ let
   disabled = evaluate { };
 
   sources = config: lib.mapAttrs (_: file: toString file.source) config.home.file;
+  dataFiles =
+    config:
+    lib.mapAttrs (_: file: {
+      source = toString file.source;
+      inherit (file) recursive;
+    }) config.xdg.dataFile;
   outPaths = map (p: p.outPath);
 
   failures =
@@ -62,10 +79,16 @@ let
           "${package}/share/declarative-tab-groups/native-messaging-host/${manifestFile}";
         "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/${manifestFile}" =
           "${package}/share/declarative-tab-groups/native-messaging-host/${manifestFile}";
-        "/home/u/.local/share/declarative-tab-groups/extension" =
-          "${package}/share/declarative-tab-groups/extension";
       }
     ) "enabled, the module links ${builtins.toJSON (sources enabled)}"
+    ++ lib.optional (
+      dataFiles enabled != {
+        "declarative-tab-groups/extension" = {
+          source = "${package}/share/declarative-tab-groups/extension";
+          recursive = true;
+        };
+      }
+    ) "enabled, the module sets xdg.dataFile ${builtins.toJSON (dataFiles enabled)}"
     ++ lib.optional (
       outPaths enabled.home.packages != [ package.outPath ]
     ) "enabled, the module installs ${toString (outPaths enabled.home.packages)}"
@@ -73,7 +96,10 @@ let
       map (a: a.assertion) enabled.assertions != [ pkgs.stdenv.hostPlatform.isDarwin ]
     ) "enabled, the module asserts macOS ${builtins.toJSON enabled.assertions}"
     ++ lib.optional (
-      disabled.home.file != { } || disabled.home.packages != [ ] || disabled.assertions != [ ]
+      disabled.home.file != { }
+      || disabled.xdg.dataFile != { }
+      || disabled.home.packages != [ ]
+      || disabled.assertions != [ ]
     ) "disabled, the module sets something";
 in
 if failures == [ ] then
