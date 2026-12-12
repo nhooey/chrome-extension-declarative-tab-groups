@@ -50,10 +50,7 @@
         # Headless runs in a checkout and a tidy scratchpad.
         {
           source = inputs.coding-agent-skills;
-          skills = [
-            "coding-agent-headless-in-checkout"
-            "coding-agent-scratchpad-scripts"
-          ];
+          skills = [ "coding-agent-workflows" ];
         }
         # Plans as a declarative graph.
         {
