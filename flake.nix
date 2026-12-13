@@ -10,12 +10,8 @@
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
     systems.url = "github:nix-systems/default";
-    # The builder library, not a skill: it exports the
-    # `flakeModules.devshellSkills` module for the dev shell. The dev shell's
-    # skills live in the `skills-devshell/` sub-flake, invoked at runtime, so
-    # this flake carries no skill inputs.
-    agent-skills-nix = {
-      url = "github:nhooey/agent-skills-nix";
+    devshell = {
+      url = "github:numtide/devshell";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     treefmt-nix = {
@@ -29,16 +25,9 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = import inputs.systems;
       imports = [
-        # Bundles numtide/devshell, the skills startup that installs
-        # skills-devshell/'s skills into .agents/skills, and the check, fmt
-        # and update-flake commands.
-        inputs.agent-skills-nix.flakeModules.devshellSkills
+        inputs.devshell.flakeModule
         inputs.treefmt-nix.flakeModule
       ];
-
-      agent-skills-nix.devshellSkills = {
-        name = "chrome-extension-declarative-tab-groups";
-      };
 
       # `programs.declarative-tab-groups`, for a Home Manager configuration.
       flake.homeManagerModules.default = import ./nix/home-manager-module.nix inputs.self.packages;
@@ -146,9 +135,26 @@
             };
           };
 
-          # Repo-specific packages, merged onto the module's dev shell.
           devshells.default = {
+            name = "chrome-extension-declarative-tab-groups";
             packages = [ nodejs ];
+            commands = [
+              {
+                name = "check";
+                help = "Run all flake checks";
+                command = "nix flake check";
+              }
+              {
+                name = "fmt";
+                help = "Format the repository";
+                command = "nix fmt";
+              }
+              {
+                name = "update-flake";
+                help = "Update flake inputs";
+                command = "nix flake update";
+              }
+            ];
           };
 
           # `nix fmt` formats the tree, and `nix flake check` fails on an

@@ -68,7 +68,7 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
 - `test/markdown.ts`: the fenced blocks and tables of a Markdown text, for the documentation tests.
 - `docs/protocol.md`: the protocol's reference for a client author. Each `json` example's info string names the message it shows (`request`, `response`, `host-message` or `extension-message`), and the tests check it with that message's parser.
 - `docs/checks-by-hand.md`: the behaviours only a real Chrome shows, each as a step and its expected result.
-- `skills-devshell/`: the sub-flake that installs this repository's skills into `.agents/skills/`.
+- `.agents/skills.yaml`: the manifest declaring this repository's project-level AI skills.
 - `.agents/skills/*.preferences.md`: this repository's preferences for those skills.
 
 ## Style
