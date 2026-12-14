@@ -1,0 +1,7 @@
+; a review queue
+[{:url "https://github.com/o/r/pull/1"
+  :kind :merge,
+  :topic "kanban"
+  :stack 1
+  :done false
+  :label nil}]
