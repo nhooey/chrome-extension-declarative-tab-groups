@@ -167,11 +167,15 @@ describe("README.md", () => {
       }),
     );
     assert.deepEqual([...shown].toSorted(), [
+      "focus",
       "get",
       "install",
+      "review-queue",
       "set",
       "status",
       "uninstall",
+      "wake",
+      "which",
     ]);
   });
 

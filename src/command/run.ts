@@ -5,15 +5,29 @@
 
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
-import type { Readable, Writable } from "node:stream";
+import { homedir } from "node:os";
+import { PassThrough, type Readable, Writable } from "node:stream";
 
 import { encode, type Request, validateRequest } from "../protocol/index.ts";
 import { MAX_FRAME_BYTES } from "../host/frame.ts";
 import { INITIAL_LINE_STATE, splitLines } from "../host/lines.ts";
 import { REQUEST_TIMEOUT_MS } from "../host/router.ts";
 import { type Environment, explicitSocketPath } from "../host/socket-path.ts";
+import {
+  type CommandOutput,
+  type ExecResult,
+  makeNodeReadBundleId,
+  makeNodeWhich,
+  nodeRunProcess,
+  nodeSpawnProcess,
+  type ReadBundleId,
+  type RunProcess,
+  type SpawnProcess,
+  type WhichProgram,
+} from "./applescript.ts";
 import { parseArguments, type RequestCommand, usageText } from "./arguments.ts";
 import { discoverLiveHosts, resolveTarget } from "./discover.ts";
+import { runFocus } from "./focus.ts";
 import { runSetup, type SetupIo } from "./install.ts";
 import { PROGRAM } from "./help.ts";
 import {
@@ -23,7 +37,9 @@ import {
   requestFor,
   urlsFromText,
 } from "./output.ts";
+import { runReviewQueue } from "./review-queue.ts";
 import { VERSION } from "./version.ts";
+import { runWake, runWhich } from "./which.ts";
 
 export type CommandIo = SetupIo & {
   /** The arguments after the program's path. */
@@ -34,6 +50,12 @@ export type CommandIo = SetupIo & {
   readonly stderr: Writable;
   /** How long to wait for the response line before giving up as `not-connected`. */
   readonly deadlineMs: number;
+  readonly runProcess?: RunProcess;
+  readonly spawnProcess?: SpawnProcess;
+  readonly whichProgram?: WhichProgram;
+  readonly readBundleId?: ReadBundleId;
+  readonly sleepMs?: (ms: number) => Promise<void>;
+  readonly clockSeconds?: () => number;
 };
 
 /**
@@ -135,6 +157,50 @@ const exchange = (
     });
   });
 
+const defaultSleepMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const defaultClockSeconds = (): number => performance.now() / 1000;
+
+const captureBuffer = (): {
+  readonly stream: Writable;
+  readonly text: () => string;
+} => {
+  const chunks: Buffer[] = [];
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      callback();
+    },
+  });
+  return {
+    stream,
+    text: () => Buffer.concat(chunks).toString("utf8"),
+  };
+};
+
+const finish = async (
+  io: Pick<CommandIo, "stdout" | "stderr">,
+  result: CommandOutput,
+): Promise<number> => {
+  await write(io.stdout, result.stdout);
+  await write(io.stderr, result.stderr);
+  return result.status;
+};
+
+const makeBrowserIo = (io: CommandIo) => {
+  const runProcess = io.runProcess ?? nodeRunProcess;
+  const sleepMs = io.sleepMs ?? defaultSleepMs;
+  return {
+    platform: io.platform,
+    home: io.env.HOME ?? homedir(),
+    runProcess,
+    readBundleId: io.readBundleId ?? makeNodeReadBundleId(runProcess),
+    sleepSeconds: (seconds: number) => sleepMs(seconds * 1000),
+    clockSeconds: io.clockSeconds ?? defaultClockSeconds,
+  };
+};
+
 /** Runs the command and resolves to its exit status once its output is written. */
 export const runCommand = async (io: CommandIo): Promise<number> => {
   const invocation = parseArguments(io.args);
@@ -155,11 +221,58 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
       break;
   }
   const { command } = invocation;
-  if (command.command === "install" || command.command === "uninstall") {
-    const result = await runSetup(command, io);
-    await write(io.stdout, result.stdout);
-    await write(io.stderr, result.stderr);
-    return result.status;
+  switch (command.command) {
+    case "install":
+    case "uninstall":
+      return finish(io, await runSetup(command, io));
+    case "which":
+      return finish(io, await runWhich(command.action, makeBrowserIo(io)));
+    case "wake":
+      return finish(io, await runWake(command.options, makeBrowserIo(io)));
+    case "focus":
+      return finish(
+        io,
+        await runFocus(command.options, {
+          platform: io.platform,
+          runProcess: io.runProcess ?? nodeRunProcess,
+        }),
+      );
+    case "review-queue": {
+      const runProcess = io.runProcess ?? nodeRunProcess;
+      const pathEnv = (io.env as Readonly<Record<string, string | undefined>>)
+        .PATH;
+      return finish(
+        io,
+        await runReviewQueue(command.options, {
+          runProcess,
+          spawnProcess: io.spawnProcess ?? nodeSpawnProcess,
+          which: io.whichProgram ?? makeNodeWhich(pathEnv),
+          sleepMs: io.sleepMs ?? defaultSleepMs,
+          readQueueText: (file) =>
+            file === undefined || file === "-"
+              ? readAll(io.stdin)
+              : readFile(file, "utf8"),
+          runTabGroup: async (args): Promise<ExecResult> => {
+            const out = captureBuffer();
+            const err = captureBuffer();
+            const stdin = new PassThrough();
+            stdin.end();
+            const exit = await runCommand({
+              ...io,
+              args,
+              stdin,
+              stdout: out.stream,
+              stderr: err.stream,
+            });
+            return { exit, stdout: out.text(), stderr: err.text() };
+          },
+        }),
+      );
+    }
+    case "set":
+    case "get":
+    case "status":
+      break;
   }
   const subcommand = command.command;
   const urls = await readUrls(command, io.stdin).then(

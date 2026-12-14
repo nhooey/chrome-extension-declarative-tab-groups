@@ -97,6 +97,21 @@ declarative-tab-groups status
 declarative-tab-groups status --browser brave
 ```
 
+Inspect running Chromium-family windows, wake a browser without taking focus, or bring a matching tab to the front via AppleScript (works even without the extension installed):
+
+```sh
+declarative-tab-groups which --list --urls
+declarative-tab-groups which resolve --app "Google Chrome"
+declarative-tab-groups wake --app "Google Chrome" --mode window
+declarative-tab-groups focus https://github.com/owner/repo/pull/12
+```
+
+Reconcile a review queue (EDN or JSON) into a named tab group without taking focus:
+
+```sh
+declarative-tab-groups review-queue --no-fetch --group Review queue.json
+```
+
 | Exit status | Meaning                                                                                                                                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0           | Success.                                                                                                                                                                                                                                 |

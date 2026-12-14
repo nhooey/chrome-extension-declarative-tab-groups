@@ -3,12 +3,16 @@ import { describe, it } from "node:test";
 
 import { parseArguments, usageText } from "../../src/command/arguments.ts";
 import {
+  FOCUS_HELP,
   GET_HELP,
   INSTALL_HELP,
   MAIN_HELP,
+  REVIEW_QUEUE_HELP,
   SET_HELP,
   STATUS_HELP,
   UNINSTALL_HELP,
+  WAKE_HELP,
+  WHICH_HELP,
 } from "../../src/command/help.ts";
 
 const usageError = (args: readonly string[]): string => {
@@ -290,11 +294,11 @@ describe("parseArguments: the command", () => {
   it("reports a missing or unknown command", () => {
     assert.equal(
       usageError([]),
-      "a command is needed: set, get, status, install or uninstall",
+      "a command is needed: set, get, status, install, uninstall, which, wake, focus or review-queue",
     );
     assert.equal(
       usageError(["open"]),
-      'unknown command "open"; the commands are set, get, status, install and uninstall',
+      'unknown command "open"; the commands are set, get, status, install, uninstall, which, wake, focus or review-queue',
     );
     assert.equal(usageError(["--verbose"]), "unknown option --verbose");
     assert.equal(
@@ -326,11 +330,165 @@ describe("parseArguments: the command", () => {
       { help: STATUS_HELP, exits: ["0", "1", "2", "3", "4"] },
       { help: INSTALL_HELP, exits: ["0", "1", "2"] },
       { help: UNINSTALL_HELP, exits: ["0", "1", "2"] },
+      { help: WHICH_HELP, exits: ["0", "1", "2"] },
+      { help: WAKE_HELP, exits: ["0", "1", "2"] },
+      { help: FOCUS_HELP, exits: ["0", "1", "2"] },
+      { help: REVIEW_QUEUE_HELP, exits: ["0", "1", "2"] },
     ].forEach(({ help, exits }) => {
-      assert.match(help, /^declarative-tab-groups[ a-z]*: /);
+      assert.match(help, /^declarative-tab-groups[ a-z-]*: /);
       assert.match(help, /\nOptions:\n/);
       assert.deepEqual(statuses(help), exits);
       assert.match(help, /\nExample:\n {2}/);
     });
+  });
+});
+
+describe("parseArguments: which, wake, focus and review-queue", () => {
+  it("parses which modes and rejects invalid combinations", () => {
+    assert.deepEqual(parseArguments(["which", "marker-123"]), {
+      kind: "run",
+      command: {
+        command: "which",
+        action: { mode: "marker", marker: "marker-123" },
+      },
+    });
+    assert.deepEqual(parseArguments(["which", "--list", "--urls"]), {
+      kind: "run",
+      command: { command: "which", action: { mode: "list", urls: true } },
+    });
+    assert.deepEqual(
+      parseArguments(["which", "resolve", "--app", "Google Chrome"]),
+      {
+        kind: "run",
+        command: {
+          command: "which",
+          action: { mode: "resolve", app: "Google Chrome" },
+        },
+      },
+    );
+    assert.equal(
+      usageError(["which"]),
+      "which needs <marker>, --list, or `resolve --app <app>`",
+    );
+    assert.equal(usageError(["which", "--urls"]), "--urls requires --list");
+    assert.equal(
+      usageError(["which", "resolve"]),
+      "which resolve needs --app <app>",
+    );
+    assert.equal(
+      usageError(["which", "--app", "Chrome"]),
+      "--app is only valid with `which resolve`",
+    );
+  });
+
+  it("parses wake with repeatable --never-use and validates options", () => {
+    assert.deepEqual(
+      parseArguments([
+        "wake",
+        "--app",
+        "Google Chrome",
+        "--mode",
+        "launch",
+        "--settle",
+        "2.5",
+        "--never-use",
+        "Brave Browser",
+        "--never-use",
+        "Arc",
+      ]),
+      {
+        kind: "run",
+        command: {
+          command: "wake",
+          options: {
+            app: "Google Chrome",
+            mode: "launch",
+            settle: 2.5,
+            neverUse: ["Brave Browser", "Arc"],
+          },
+        },
+      },
+    );
+    assert.equal(usageError(["wake"]), "wake needs --app <app>");
+    assert.equal(
+      usageError(["wake", "--app", "Chrome", "--mode", "fast"]),
+      '--mode must be one of window, launch, off, not "fast"',
+    );
+    assert.equal(
+      usageError(["wake", "--app", "Chrome", "--settle", "-1"]),
+      '--settle must be a non-negative number, not "-1"',
+    );
+  });
+
+  it("parses focus with repeatable --app", () => {
+    assert.deepEqual(
+      parseArguments([
+        "focus",
+        "https://github.com/o/r/pull/1",
+        "--app",
+        "Google Chrome",
+        "--app",
+        "Brave Browser",
+      ]),
+      {
+        kind: "run",
+        command: {
+          command: "focus",
+          options: {
+            prefix: "https://github.com/o/r/pull/1",
+            apps: ["Google Chrome", "Brave Browser"],
+          },
+        },
+      },
+    );
+    assert.equal(usageError(["focus"]), "focus needs <url-prefix>");
+    assert.equal(
+      usageError(["focus", "https://a.example/", "extra"]),
+      'focus takes one <url-prefix>, but was given "extra"',
+    );
+  });
+
+  it("parses review-queue options and rejects unknown options", () => {
+    const parsed = parseArguments([
+      "review-queue",
+      "--chunk-size",
+      "3",
+      "--format",
+      "json",
+      "--no-fetch",
+      "--chunk-mode",
+      "all-open",
+      "--group",
+      "Mine",
+      "--announce",
+      "--notify",
+      "--sound",
+      "/tmp/a.caf",
+      "--announce-sound",
+      "/tmp/b.caf",
+      "queue.json",
+    ]);
+    assert.equal(parsed.kind, "run");
+    if (parsed.kind === "run" && parsed.command.command === "review-queue") {
+      assert.equal(parsed.command.options.chunkSize, 3);
+      assert.equal(parsed.command.options.format, "json");
+      assert.equal(parsed.command.options.noFetch, true);
+      assert.equal(parsed.command.options.chunkMode, "all-open");
+      assert.equal(parsed.command.options.group, "Mine");
+      assert.equal(parsed.command.options.announce, true);
+      assert.equal(parsed.command.options.notify, true);
+      assert.equal(parsed.command.options.sound, "/tmp/a.caf");
+      assert.equal(parsed.command.options.announceSound, "/tmp/b.caf");
+      assert.equal(parsed.command.options.file, "queue.json");
+    }
+    for (const bad of [
+      ["review-queue", "--app", "Google Chrome"],
+      ["review-queue", "--launch"],
+      ["review-queue", "--open-window"],
+      ["review-queue", "--tabs", "[]"],
+      ["review-queue", "--focus-window", "42"],
+    ]) {
+      assert.match(usageError(bad), /^unknown option /);
+    }
   });
 });

@@ -51,11 +51,15 @@ Usage:
   ${PROGRAM} --help | --version
 
 Commands:
-  set         make a group hold exactly the given pages, in order
-  get         print a group's pages, one URL per line
-  status      print the versions of the command, the extension and the browser
-  install     link the native host and the extension for this user
-  uninstall   remove those links
+  set           make a group hold exactly the given pages, in order
+  get           print a group's pages, one URL per line
+  status        print the versions of the command, the extension and the browser
+  install       link the native host and the extension for this user
+  uninstall     remove those links
+  which         find a Chromium-family window by URL marker, list windows, or resolve an app
+  wake          give a Chromium-family browser a window without taking focus
+  focus         bring the first Chromium-family tab matching a URL prefix to the front
+  review-queue  reconcile a review queue into a tab group without taking focus
 
 Options:
   -h, --help   print this help; "${PROGRAM} <command> --help" prints a
@@ -211,4 +215,114 @@ ${SETUP_EXIT_STATUSES}
 
 Example:
   ${PROGRAM} uninstall
+`;
+
+export const WHICH_HELP = `${PROGRAM} which: find a browser window by URL marker, list windows, or resolve an app
+
+Usage:
+  ${PROGRAM} which <marker>
+  ${PROGRAM} which --list [--urls]
+  ${PROGRAM} which resolve --app <app>
+
+Queries each running Chromium-family browser through AppleScript (macOS only)
+without launching any stopped browser. Works even without the extension
+installed. Output is tab-separated: app, window id, given name, window title
+(or name, bundle id, path for resolve).
+
+Options:
+  --list         print every window of every running supported browser
+  --urls         with --list, print each tab's URL indented with a tab
+  --app <app>    with resolve, a .app bundle path or Spotlight app name
+  -h, --help     print this help
+
+Exit statuses:
+  0  success (a marker match was found, --list ran, or resolve matched one app)
+  1  no window matched the marker, or resolve failed
+  2  usage error, or the system is not macOS
+
+Example:
+  ${PROGRAM} which --list --urls
+`;
+
+export const WAKE_HELP = `${PROGRAM} wake: give a browser a window without taking focus
+
+Usage:
+  ${PROGRAM} wake --app <app> [--mode window|launch|off] [--settle <seconds>] [--never-use <app>]...
+
+Resolves <app> by path or Spotlight and ensures it has a window, launching it
+in the background only under --mode launch, then waits --settle seconds for
+extensions to connect. macOS only (AppleScript).
+
+Options:
+  --app <app>          a .app bundle path or Spotlight app name (required)
+  --mode <mode>        window (default), launch, or off
+  --settle <seconds>   seconds to wait after opening or launching (default: 15)
+  --never-use <app>    an app never to act in, by name, bundle id or path (repeatable)
+  -h, --help           print this help
+
+Exit statuses:
+  0  success; prints app, window id and action (already-open, opened, launched)
+  1  the app could not be woken, could not be resolved, or --mode is off
+  2  usage error, the app matched --never-use, or the system is not macOS
+
+Example:
+  ${PROGRAM} wake --app "Google Chrome" --mode window
+`;
+
+export const FOCUS_HELP = `${PROGRAM} focus: bring the first browser tab matching a URL prefix to the front
+
+Usage:
+  ${PROGRAM} focus <url-prefix> [--app <name>]...
+
+Searches running Chromium-family browsers through AppleScript (macOS only)
+without launching stopped ones. Makes the first matching tab active, raises
+its window, and activates the browser.
+
+Options:
+  --app <name>   search only this browser (repeatable; defaults to running
+                 Google Chrome, Brave Browser, Chromium, Microsoft Edge,
+                 Vivaldi, Google Chrome Beta, Google Chrome Canary)
+  -h, --help     print this help
+
+Exit statuses:
+  0  a matching tab was focused
+  1  no tab matched the prefix in any running candidate browser
+  2  usage error, or the system is not macOS
+
+Example:
+  ${PROGRAM} focus https://github.com/owner/repo/pull/12
+`;
+
+export const REVIEW_QUEUE_HELP = `${PROGRAM} review-queue: reconcile a review queue into a tab group without taking focus
+
+Usage:
+  ${PROGRAM} review-queue [<option>...] [<queue-file>]
+
+Reads a queue of review items (EDN or JSON) from <queue-file> or standard
+input, fetches GitHub PR/issue states and open stacks with gh unless
+--no-fetch is given, chunks items by topic, and reconciles the named tab
+group through ${PROGRAM} get and set.
+
+Options:
+  --chunk-size <n>         maximum items per chunk (default: 5)
+  --format <edn|json>      input and output format (default: json for .json files, else edn)
+  --no-fetch               skip gh state and stack lookups
+  --chunk-mode <mode>      current-only (default) or all-open
+  --group <title>          tab group title (default: Review)
+  --sound <path>           sound played with the Review ready notification
+  --announce-sound <path>  sound played with the pre-load announcement
+  --announce               announce what will load, play --announce-sound, and wait 1 s
+  --notify                 play --sound and show the Review ready notification once set
+  --browser <name>         narrow to one browser: ${BROWSERS.join(", ")}
+  --pid <pid>              narrow to one host process ID
+  --socket <path>          connect directly to this Unix socket path
+  -h, --help               print this help
+
+Exit statuses:
+  0  success
+  1  runtime or tab-group reconciliation failure
+  2  usage error or invalid queue input
+
+Example:
+  ${PROGRAM} review-queue --no-fetch --group Review queue.json
 `;
