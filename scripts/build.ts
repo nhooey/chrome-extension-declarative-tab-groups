@@ -15,6 +15,9 @@ import { APPLESCRIPT_FILES } from "../src/command/applescript-templates.ts";
 const source = (name: string): string =>
   fileURLToPath(new URL(`../src/extension/${name}`, import.meta.url));
 
+const publicAsset = (name: string): string =>
+  fileURLToPath(new URL(`../public/${name}`, import.meta.url));
+
 /** The files copied as they are. */
 const STATIC_FILES = [
   "manifest.json",
@@ -50,7 +53,7 @@ export const buildExtension = async (outDir: string): Promise<void> => {
     logLevel: "warning",
   });
   await Promise.all(
-    STATIC_FILES.map((name) => copyFile(source(name), join(outDir, name))),
+    STATIC_FILES.map((name) => copyFile(publicAsset(name), join(outDir, name))),
   );
 };
 

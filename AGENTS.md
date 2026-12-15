@@ -4,11 +4,12 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
 
 ## Layout
 
-- `flake.nix`: the package, the Home Manager module, the dev shell, the formatter and the checks.
-- `nix/run-npm-script.sh`: the build command of the checks that run an npm script.
-- `nix/check-programs.sh`: the build command of the `programs` check, which runs the installed command's `--help` and `--version`, checks the host's manifest with `scripts/check-host-manifest.ts`, sees `install --dry-run` find the package's own files on macOS, and sees the installed host refuse outside Google Chrome.
-- `nix/home-manager-module.nix`: `homeManagerModules.default`, whose `programs.declarative-tab-groups` installs the command and makes the two links `install` makes, through `home.file`, reading the paths from `src/command/layout.json` and the host's name from `src/extension/identity.json`.
-- `nix/check-home-manager-module.nix`: the `home-manager-module` check, which evaluates the module with `lib.evalModules` against stand-ins for Home Manager's options.
+- `flake.nix`: the consumer package and the Home Manager module, delegating contributor devShells, formatter, and checks to the `dev/` `flake-parts` partition.
+- `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: the `dev` `flake-parts` partition holding development-only inputs (`devshell`, `treefmt-nix`), devShells, formatter, and checks.
+- `scripts/run-npm-script.sh`: the build command of the checks that run an npm script.
+- `scripts/check-programs.sh`: the build command of the `programs` check, which runs the installed command's `--help` and `--version`, checks the host's manifest with `scripts/check-host-manifest.ts`, sees `install --dry-run` find the package's own files on macOS, and sees the installed host refuse outside Google Chrome.
+- `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, whose `programs.declarative-tab-groups` installs the command and makes the two links `install` makes, through `home.file`, reading the paths from `src/command/layout.json` and the host's name from `src/extension/identity.json`.
+- `tests/nix/home-manager-module.nix`: the `home-manager-module` check, which evaluates the module with `lib.evalModules` against stand-ins for Home Manager's options.
 - `package.json`, `package-lock.json`: the Node package, written in TypeScript that Node runs by stripping its types. Its dependencies are all for development: TypeScript, Node's and Chrome's types, and esbuild, which bundles the extension, the host and the command.
 - `tsconfig.base.json` and the projects that extend it, so each part is type-checked against only the APIs it may use:
   - `tsconfig.json`: the tests and `scripts/`, with Node's types.
@@ -18,10 +19,14 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
 - `scripts/build.ts`: `buildExtension`, which writes the unpacked extension into one folder, and `buildPrograms`, which bundles the command and the host into one `.mjs` file each, with a `#!` line for Node.
 - `scripts/package.ts`: `layOutPackage`, which lays out the package from what `npm run build` wrote, as `layout.json` places each file, and writes the host's manifest with the host's absolute path; the Nix package's install phase runs it.
 - `scripts/check-host-manifest.ts`: `hostManifestProblems` and `packageProblems`, what is wrong with a built package's host manifest.
-- `src/protocol/`: the protocol module the extension, the host and the command share. It is pure functional TypeScript, with no I/O and no Node or Chrome API, and `index.ts` exports all of it.
-- `test/protocol/`: its tests, under `node --test` with `node:test` and `node:assert/strict`; `docs.test.ts` parses every `json` example of `docs/protocol.md`.
-- `src/extension/`: the extension. Only the entry points, `background.ts`, `status.ts` and `options.ts`, name the `chrome` global; every other module takes Chrome as a parameter, so the tests run it against fakes.
+- `public/`: static browser extension assets copied into the unpacked extension bundle:
   - `manifest.json`: the Manifest V3 manifest, not allowed in incognito windows. Its `key`, the public half of an RSA key whose private half exists nowhere, fixes the extension's ID; an unpacked extension needs no private key.
+  - `empty.html`: the page an empty group holds while the status page is off.
+  - `status.html` and `status.css`: the status page and its stylesheet, which holds all its motion and turns it off under `prefers-reduced-motion`.
+  - `options.html`: the options page, one checkbox for the status-page setting.
+- `src/protocol/`: the protocol module the extension, the host and the command share. It is pure functional TypeScript, with no I/O and no Node or Chrome API, and `index.ts` exports all of it.
+- `tests/unit/protocol/`: its tests, under `node --test` with `node:test` and `node:assert/strict`; `docs.test.ts` parses every `json` example of `docs/protocol.md`.
+- `src/extension/`: the extension TypeScript and JSON modules. Only the entry points, `background.ts`, `status.ts` and `options.ts`, name the `chrome` global; every other module takes Chrome as a parameter, so the tests run it against fakes.
   - `identity.ts`: `NATIVE_HOST_NAME`, the native host's name, `EXTENSION_ID`, and `extensionIdFromKey`, which derives the ID from a key as Chrome does. The name and the ID are kept in `identity.json`, which the Home Manager module reads too.
   - `browser.ts`: `supportedBrand`, `isSupportedBrowser` (true only for a brand list naming "Google Chrome" or "Brave"), and `browserVersion`.
   - `tab-strip.ts`: `TabStrip`, the narrowed interface through which the extension reaches Chrome's tabs, windows, groups and scripts, and whether it may open file URLs. It names exactly the Chrome operations used, none of which can focus a window: there is no `windows.update` or `tabs.highlight`, `tabs.create` takes only `active: false`, `windows.create` only `focused: false`, and `tabs.update` only `{ active: true }`, which the extension calls for its status page alone. `narrowTabStrip` keeps only those operations of Chrome, and passes Chrome only the fields the interface names; its `scripting.executeScript` takes no function and always injects the form check, `hasUnsubmittedForm`. Beside it, `Clock`, through which all waiting goes, `within`, which bounds a wait by the clock, and `Edge`, the two with the extension's page URLs and the signal that aborts when a request is given up.
@@ -41,10 +46,10 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
   - `connection.ts`: the native port's `transition`, a pure function from the connection's state and an event to its next state and the effects to carry out. A port whose host sends no hello in 10 seconds is dropped, and the alarm retries.
   - `service-worker.ts`: `startServiceWorker`, the edge that carries out those effects and holds the port, the connection's state and the queue. Before it handles a request it ends the requests a stopped worker left under way, waiting up to 5 seconds on the storage. Outside Google Chrome it does nothing at all.
   - `background.ts`: the service worker's entry point, which hands Chrome to `startServiceWorker`.
-  - `empty.html` and `empty.ts`: the page an empty group holds while the status page is off, naming the group from its `?group=` query.
-  - `status.html`, `status.css` and `status.ts`: the status page, a group's first tab while it is on. Its script reads the progress of the group its `?group=` query names and draws it again on every `chrome.storage.onChanged`; its stylesheet holds all its motion, which `prefers-reduced-motion` turns off.
-  - `options.html` and `options.ts`: the options page, one checkbox for the status-page setting.
-- `test/extension/`: their tests. `simulate.ts` applies a plan's steps to a model of the group and `generate.ts` makes seeded states and requests, for the properties `plan-properties.test.ts` checks; `form-check.test.ts` runs the form check from its source in a `node:vm` context whose global is a fake window; `fake-chrome.ts` is an in-memory Chrome behind `TabStrip` that records every call, with fake storage areas that can refuse or never answer, which the `set`, `get`, never-focus and status-page tests run against; `status-dom.test.ts` draws the status page into a fake document.
+  - `empty.ts`: the script for `public/empty.html`, naming the group from its `?group=` query.
+  - `status.ts`: the script for `public/status.html`, reading the progress of the group its `?group=` query names and drawing it again on every `chrome.storage.onChanged`.
+  - `options.ts`: the script for `public/options.html`, wiring the status-page checkbox.
+- `tests/unit/extension/`: extension unit tests. `form-check.test.ts` runs the form check from its source in a `node:vm` context whose global is a fake window; `status-dom.test.ts` draws the status page into a fake document.
 - `src/host/`: the native-messaging host, which Chrome starts and which relays between its port and the Unix socket. Its logic is pure; `host.ts` and `main.ts` are the edges.
   - `frame.ts`: `encodeFrame` and `decodeFrames`, Chrome's length-prefixed framing; a declared length over 64 MiB is an error.
   - `lines.ts`: `splitLines` and `finishLines`, the socket's lines with a bound on a line's length; the command reads its response with them too.
@@ -69,8 +74,10 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
   - `focus.ts`: `focus`, which brings the first running Chromium-family tab matching a URL prefix to the front via AppleScript.
   - `edn.ts`: pure EDN parser and formatter for `review-queue` queues and output.
   - `review-queue-core.ts` and `review-queue.ts`: pure planning/stack-detection/chunking/notification logic and edge for `review-queue`, reconciling a named tab group via `get`/`set`.
-- `test/host/`, `test/command/`: their tests. `processes.ts` runs a host with real framing on its pipes, a client on its socket, and the command; `launch-host.ts` is the test-only launcher that calls the host's `run` with a parent lookup that answers Google Chrome's path, and `entry-point.test.ts` sees the real entry point refuse; `claim.test.ts` runs every interleaving of two hosts' claims on a model of the file system; `bundle.test.ts` runs the bundled programs; `install.test.ts` runs `install` and `uninstall` on an in-memory file system, and `install-process.test.ts` runs them as processes from a package `layOutPackage` lays out, with `HOME` in a temporary folder; `chrome-only.test.ts` fails when the install code or the module names another browser's folder; `readme.test.ts` holds `README.md`'s examples and exit statuses to the command.
-- `test/markdown.ts`: the fenced blocks and tables of a Markdown text, for the documentation tests.
+- `tests/unit/host/`, `tests/unit/command/`: unit tests for the host and command (`entry-point.test.ts` sees the real entry point refuse; `claim.test.ts` runs every interleaving of two hosts' claims on a model of the file system; `bundle.test.ts` runs the bundled programs; `install.test.ts` runs `install` and `uninstall` on an in-memory file system; `readme.test.ts` holds `README.md`'s examples and exit statuses to the command).
+- `tests/e2e/`: process and browser-backed tests (`command-process.test.ts`, `host-process.test.ts`, `install-process.test.ts` running from a package `layOutPackage` lays out with `HOME` in a temporary folder, and `chrome-only.test.ts` failing when the install code or Home Manager module names another browser's folder).
+- `tests/helpers/`: shared test helpers (`simulate.ts`, `generate.ts`, `brands.ts`, `fake-chrome.ts`, `processes.ts`, `launch-host.ts`, and `markdown.ts`).
+- `tests/fixtures/command/`: fixture files used by command unit tests.
 - `docs/protocol.md`: the protocol's reference for a client author. Each `json` example's info string names the message it shows (`request`, `response`, `host-message` or `extension-message`), and the tests check it with that message's parser.
 - `docs/checks-by-hand.md`: the behaviours only a real Chrome shows, each as a step and its expected result.
 - `.agents/skills.yaml`: the manifest declaring this repository's project-level AI skills.
