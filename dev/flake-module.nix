@@ -7,6 +7,7 @@
   imports = [
     inputs.devshell.flakeModule
     inputs.treefmt-nix.flakeModule
+    inputs.nix-dev-modules.flakeModules.default
   ];
 
   perSystem =
@@ -76,6 +77,33 @@
         } (builtins.readFile ../scripts/run-npm-script.sh);
     in
     {
+      nixDevModules = {
+        analysisShell = {
+          enable = true;
+          name = "declarative-tab-groups-analysis";
+          languages = [ "typescript" ];
+          extraPackages = [ nodejs ];
+        };
+
+        treefmtPresets = {
+          enable = true;
+          shell = false;
+          yaml = true;
+          extraPrettierIncludes = [
+            "*.css"
+            "*.html"
+            "*.json"
+            "*.ts"
+          ];
+        };
+      };
+
+      treefmt.settings.global.excludes = [
+        ".agents/**" # installed third-party skills, not ours to reformat
+        ".claude/**"
+        "package-lock.json" # npm's output, kept as npm writes it
+      ];
+
       checks = {
         inherit package programs;
         typecheck = npmCheck "typecheck" "typecheck";
@@ -88,37 +116,28 @@
 
       devshells.default = {
         name = "chrome-extension-declarative-tab-groups";
+        motd = "Entered chrome-extension-declarative-tab-groups (run 'menu' for commands).";
         packages = [ nodejs ];
         commands = [
+          # dev
           {
+            category = "dev";
             name = "check";
             help = "Run all flake checks";
             command = "nix flake check";
           }
           {
+            category = "dev";
             name = "fmt";
             help = "Format the repository";
             command = "nix fmt";
           }
           {
+            category = "dev";
             name = "update-flake";
             help = "Update flake inputs";
             command = "nix flake update";
           }
-        ];
-      };
-
-      # `nix fmt` formats the tree, and `nix flake check` fails on an
-      # unformatted file through treefmt-nix's `checks.treefmt`.
-      treefmt = {
-        projectRootFile = "flake.nix";
-        programs.nixfmt.enable = true;
-        # Markdown, YAML, TypeScript and JSON.
-        programs.prettier.enable = true;
-        settings.global.excludes = [
-          ".agents/**" # installed third-party skills, not ours to reformat
-          ".claude/**"
-          "package-lock.json" # npm's output, kept as npm writes it
         ];
       };
     };
