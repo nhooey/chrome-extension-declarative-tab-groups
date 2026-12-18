@@ -14,23 +14,25 @@ import {
   refusals,
 } from "../../../src/command/install-plan.ts";
 import { packageRootOf } from "../../../src/command/layout.ts";
+import {
+  FOLDER_ENTRY as folder,
+  installFixturePaths,
+  linkEntry as linkTo,
+  MISSING_ENTRY as missing,
+  OTHER_ENTRY as other,
+} from "../../helpers/install-fixture.ts";
 
-const HOST_FOLDER =
-  "/home/u/Library/Application Support/Google/Chrome/NativeMessagingHosts";
-const HOST_LINK = `${HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
-const BRAVE_HOST_FOLDER =
-  "/home/u/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts";
-const BRAVE_HOST_LINK = `${BRAVE_HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
-const EXTENSION_LINK = "/home/u/.local/share/declarative-tab-groups/extension";
 const PACKAGE = "/nix/store/new-declarative-tab-groups-0.2.0";
 const OLD_PACKAGE = "/nix/store/old-declarative-tab-groups-0.1.0";
-const HOST_MANIFEST = `${PACKAGE}/share/declarative-tab-groups/native-messaging-host/io.github.nhooey.declarative_tab_groups.json`;
-const EXTENSION = `${PACKAGE}/share/declarative-tab-groups/extension`;
-
-const missing: Entry = { kind: "missing" };
-const folder: Entry = { kind: "folder" };
-const other: Entry = { kind: "other" };
-const linkTo = (target: string): Entry => ({ kind: "link", target });
+const {
+  hostFolder: HOST_FOLDER,
+  hostLink: HOST_LINK,
+  braveHostFolder: BRAVE_HOST_FOLDER,
+  braveHostLink: BRAVE_HOST_LINK,
+  extensionLink: EXTENSION_LINK,
+  hostManifest: HOST_MANIFEST,
+  extension: EXTENSION,
+} = installFixturePaths({ packageRoot: PACKAGE });
 
 const at = (() => {
   const found = places({ HOME: "/home/u" });

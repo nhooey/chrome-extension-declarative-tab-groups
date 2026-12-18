@@ -6,59 +6,33 @@ import { describe, it } from "node:test";
 
 import { type Files, runSetup } from "../../../src/command/install.ts";
 import type { Entry } from "../../../src/command/install-plan.ts";
+import {
+  createMemoryFiles,
+  FOLDER_ENTRY,
+  installFixturePaths,
+  linkEntry,
+  OTHER_ENTRY,
+} from "../../helpers/install-fixture.ts";
 
-const HOME = "/home/u";
-const HOST_FOLDER = `${HOME}/Library/Application Support/Google/Chrome/NativeMessagingHosts`;
-const HOST_LINK = `${HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
-const BRAVE_HOST_FOLDER = `${HOME}/Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts`;
-const BRAVE_HOST_LINK = `${BRAVE_HOST_FOLDER}/io.github.nhooey.declarative_tab_groups.json`;
-const DATA_FOLDER = `${HOME}/.local/share/declarative-tab-groups`;
-const EXTENSION_LINK = `${DATA_FOLDER}/extension`;
-const PACKAGE = "/nix/store/p-declarative-tab-groups";
-const ENTRY = `${PACKAGE}/lib/declarative-tab-groups/declarative-tab-groups.mjs`;
-const HOST_MANIFEST = `${PACKAGE}/share/declarative-tab-groups/native-messaging-host/io.github.nhooey.declarative_tab_groups.json`;
-const EXTENSION = `${PACKAGE}/share/declarative-tab-groups/extension`;
+const PATHS = installFixturePaths({
+  packageRoot: "/nix/store/p-declarative-tab-groups",
+});
+const {
+  home: HOME,
+  hostFolder: HOST_FOLDER,
+  hostLink: HOST_LINK,
+  braveHostFolder: BRAVE_HOST_FOLDER,
+  braveHostLink: BRAVE_HOST_LINK,
+  dataFolder: DATA_FOLDER,
+  extensionLink: EXTENSION_LINK,
+  entry: ENTRY,
+  hostManifest: HOST_MANIFEST,
+  extension: EXTENSION,
+} = PATHS;
 
 /** A file system of the given entries, with `/bin/dtg` linking to the command. */
-const memoryFiles = (initial: readonly (readonly [string, Entry])[]) => {
-  const entries = new Map<string, Entry>([
-    [ENTRY, { kind: "other" }],
-    [HOST_MANIFEST, { kind: "other" }],
-    [EXTENSION, { kind: "folder" }],
-    ...initial,
-  ]);
-  const changes: string[] = [];
-  const lookAt = async (path: string): Promise<Entry> =>
-    entries.get(path) ?? { kind: "missing" };
-  const lookThrough = async (path: string): Promise<Entry> => {
-    const entry = await lookAt(path);
-    return entry.kind === "link" ? lookThrough(entry.target) : entry;
-  };
-  const files: Files = {
-    realPath: async (path) => {
-      const entry = await lookAt(path);
-      return entry.kind === "link" ? entry.target : path;
-    },
-    lookAt,
-    lookThrough,
-    makeFolder: async (path) => {
-      changes.push(`make-folder ${path}`);
-      entries.set(path, { kind: "folder" });
-    },
-    link: async (path, target) => {
-      if (entries.has(path)) {
-        throw new Error(`EEXIST: ${path}`);
-      }
-      changes.push(`link ${path} ${target}`);
-      entries.set(path, { kind: "link", target });
-    },
-    removeLink: async (path) => {
-      changes.push(`remove-link ${path}`);
-      entries.delete(path);
-    },
-  };
-  return { files, changes, entries };
-};
+const memoryFiles = (initial: readonly (readonly [string, Entry])[]) =>
+  createMemoryFiles(PATHS, initial);
 
 const setup = (
   command: "install" | "uninstall",
@@ -76,16 +50,13 @@ const setup = (
     },
   );
 
-const commandLink: readonly [string, Entry] = [
-  "/bin/dtg",
-  { kind: "link", target: ENTRY },
-];
+const commandLink: readonly [string, Entry] = ["/bin/dtg", linkEntry(ENTRY)];
 
 describe("install", () => {
   it("makes the missing folder and both links, then says how to load the extension", async () => {
     const { files, changes } = memoryFiles([
       commandLink,
-      [HOST_FOLDER, { kind: "folder" }],
+      [HOST_FOLDER, FOLDER_ENTRY],
     ]);
     const result = await setup("install", false, files);
     assert.equal(result.status, 0);
@@ -128,9 +99,9 @@ describe("install", () => {
   it("refuses, changing nothing, when a path holds something else", async () => {
     const { files, changes } = memoryFiles([
       commandLink,
-      [HOST_FOLDER, { kind: "folder" }],
-      [DATA_FOLDER, { kind: "folder" }],
-      [EXTENSION_LINK, { kind: "folder" }],
+      [HOST_FOLDER, FOLDER_ENTRY],
+      [DATA_FOLDER, FOLDER_ENTRY],
+      [EXTENSION_LINK, FOLDER_ENTRY],
     ]);
     for (const dryRun of [false, true]) {
       const result = await setup("install", dryRun, files);
@@ -149,12 +120,12 @@ describe("install", () => {
       "/nix/store/o-declarative-tab-groups/share/declarative-tab-groups/extension";
     const { files, changes } = memoryFiles([
       commandLink,
-      [HOST_FOLDER, { kind: "folder" }],
-      [HOST_LINK, { kind: "link", target: HOST_MANIFEST }],
-      [BRAVE_HOST_FOLDER, { kind: "folder" }],
-      [BRAVE_HOST_LINK, { kind: "link", target: HOST_MANIFEST }],
-      [DATA_FOLDER, { kind: "folder" }],
-      [EXTENSION_LINK, { kind: "link", target: old }],
+      [HOST_FOLDER, FOLDER_ENTRY],
+      [HOST_LINK, linkEntry(HOST_MANIFEST)],
+      [BRAVE_HOST_FOLDER, FOLDER_ENTRY],
+      [BRAVE_HOST_LINK, linkEntry(HOST_MANIFEST)],
+      [DATA_FOLDER, FOLDER_ENTRY],
+      [EXTENSION_LINK, linkEntry(old)],
     ]);
     const result = await setup("install", false, files);
     assert.equal(result.status, 0);
@@ -200,10 +171,10 @@ describe("install", () => {
 describe("uninstall", () => {
   it("removes this tool's links and leaves anything else, saying so", async () => {
     const { files, changes } = memoryFiles([
-      [HOST_FOLDER, { kind: "folder" }],
-      [HOST_LINK, { kind: "other" }],
-      [DATA_FOLDER, { kind: "folder" }],
-      [EXTENSION_LINK, { kind: "link", target: EXTENSION }],
+      [HOST_FOLDER, FOLDER_ENTRY],
+      [HOST_LINK, OTHER_ENTRY],
+      [DATA_FOLDER, FOLDER_ENTRY],
+      [EXTENSION_LINK, linkEntry(EXTENSION)],
     ]);
     const result = await setup("uninstall", false, files);
     assert.deepEqual(result, {
@@ -216,7 +187,7 @@ describe("uninstall", () => {
 
   it("with --dry-run prints each step and changes nothing", async () => {
     const { files, changes } = memoryFiles([
-      [EXTENSION_LINK, { kind: "link", target: EXTENSION }],
+      [EXTENSION_LINK, linkEntry(EXTENSION)],
     ]);
     const result = await setup("uninstall", true, files);
     assert.equal(
