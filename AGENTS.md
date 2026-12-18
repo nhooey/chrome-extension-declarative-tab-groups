@@ -5,7 +5,7 @@ A Google Chrome and Brave extension, a native-messaging host and a command, `dec
 ## Layout
 
 - `flake.nix`: the consumer package and the Home Manager module, delegating contributor devShells, formatter, and checks to the `dev/` `flake-parts` partition.
-- `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: the `dev` `flake-parts` partition holding development-only inputs (`devshell`, `treefmt-nix`), devShells, formatter, and checks.
+- `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: the `dev` `flake-parts` partition holding development-only inputs (`devshell`, `nix-dev-modules`, `treefmt-nix`), devShells (`default` and `analysis`), formatter, and checks.
 - `scripts/run-npm-script.sh`: the build command of the checks that run an npm script.
 - `scripts/check-programs.sh`: the build command of the `programs` check, which runs the installed command's `--help` and `--version`, checks the host's manifest with `scripts/check-host-manifest.ts`, sees `install --dry-run` find the package's own files on macOS, and sees the installed host refuse outside Google Chrome.
 - `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, whose `programs.declarative-tab-groups` installs the command and makes the two links `install` makes, through `home.file`, reading the paths from `src/command/layout.json` and the host's name from `src/extension/identity.json`.
@@ -93,7 +93,7 @@ The TypeScript is functional: pure functions over `readonly` values, with no cla
 
 ## Build and test
 
-Enter the dev shell with `nix develop`; it puts Node on the `PATH`, and `menu` lists its commands. Run `npm ci` once to install the development dependencies.
+Enter the dev shell with `nix develop`; it puts Node on the `PATH`, and `menu` lists its commands. Run `npm ci` once to install the development dependencies. Enter `nix develop .#analysis` (and run `menu`) for the opt-in structural analysis toolchain.
 
 - `npm test`: runs the tests.
 - `npm run typecheck`: type-checks each of the TypeScript projects with `tsc -p`.
