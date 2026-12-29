@@ -82,15 +82,10 @@ export type Notification = {
   readonly delivered?: boolean;
 };
 
-export type KeptTab = {
-  readonly url: string;
-  readonly title: string;
-};
-
 export type TabGroupData = Readonly<Record<string, unknown>> & {
-  readonly tabs?: readonly { readonly url: string; readonly title?: string }[];
-  readonly kept?: readonly KeptTab[];
-  readonly unchecked?: number;
+  readonly windows?: readonly unknown[];
+  readonly applied?: readonly unknown[];
+  readonly skipped?: readonly unknown[];
 };
 
 export type TabGroupResponse =
@@ -681,7 +676,50 @@ export const delivered = (group: string, output: string): boolean =>
     .slice(1)
     .some((line) => line.split("\t")[0] === group);
 
-/** Interprets the output of `declarative-tab-groups get|set --json`. */
+/** Extracts the single matching named group from a protocol `2` `query` body. */
+export const extractNamedGroup = (
+  data: TabGroupData,
+  title: string,
+):
+  | {
+      readonly groupId: number | null;
+      readonly pages: readonly string[] | null;
+    }
+  | { readonly failure: string } => {
+  const rawWindows = Array.isArray(data.windows) ? data.windows : [];
+  const groups = rawWindows.flatMap((win) => {
+    if (!isRecord(win) || !Array.isArray(win.items)) {
+      return [];
+    }
+    return win.items.flatMap((item) => {
+      if (
+        !isRecord(item) ||
+        item.kind !== "group" ||
+        item.title !== title ||
+        typeof item.id !== "number"
+      ) {
+        return [];
+      }
+      const tabs = Array.isArray(item.tabs)
+        ? item.tabs.flatMap((t) =>
+            isRecord(t) && typeof t.url === "string" ? [t.url] : [],
+          )
+        : [];
+      return [{ id: item.id, tabs }];
+    });
+  });
+  if (groups.length === 0) {
+    return { groupId: null, pages: null };
+  }
+  if (groups.length > 1) {
+    return {
+      failure: `${groups.length} tab groups are titled ${JSON.stringify(title)}`,
+    };
+  }
+  return { groupId: groups[0]!.id, pages: groups[0]!.tabs };
+};
+
+/** Interprets the output of `declarative-tab-groups query|apply --json`. */
 export const interpretTabGroupResponse = (
   result: ExecResult,
 ): TabGroupResponse => {
@@ -738,17 +776,15 @@ export const report = (
   if (result.notification?.delivered === false) {
     warnings.push("the Review ready notification wasn't delivered");
   }
-  const kept = result["tab-group"]?.kept ?? [];
-  for (const tab of kept) {
-    warnings.push(
-      `left open for its unsubmitted form: ${tab.title} ${tab.url}`,
-    );
-  }
-  const unchecked = result["tab-group"]?.unchecked ?? 0;
-  if (unchecked > 0) {
-    warnings.push(
-      `${unchecked} ${unchecked === 1 ? "tab was" : "tabs were"} closed without the unsubmitted-form check`,
-    );
+  const skipped = Array.isArray(result["tab-group"]?.skipped)
+    ? result["tab-group"].skipped
+    : [];
+  for (const entry of skipped) {
+    if (isRecord(entry) && entry.reason === "unsubmitted-form") {
+      warnings.push(
+        `left open for its unsubmitted form: ${String(entry.message ?? "")}`,
+      );
+    }
   }
   if (result.failure !== undefined) {
     warnings.push(result.failure);

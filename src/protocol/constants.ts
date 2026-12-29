@@ -1,5 +1,5 @@
 /** The protocol this code speaks; a change that breaks a client raises it. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2 as const;
 export type ProtocolVersion = typeof PROTOCOL_VERSION;
 
 /**
@@ -9,19 +9,17 @@ export type ProtocolVersion = typeof PROTOCOL_VERSION;
  */
 export const MAX_REQUEST_LINE_BYTES = 1_000_000;
 
-export const COMMANDS = ["set", "get", "status"] as const;
+export const COMMANDS = ["query", "apply"] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export const ERROR_CODES = [
   "invalid-request",
   "unsupported-protocol",
+  "precondition-failed",
   "ambiguous-browser",
-  "ambiguous-group",
-  "no-group",
-  "no-window",
   "busy",
   "not-connected",
-  "not-google-chrome",
+  "unsupported-browser",
   "internal",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -40,9 +38,9 @@ export const COLORS = [
 ] as const;
 export type Color = (typeof COLORS)[number];
 
-/** How a URL in `set` may begin, compared in any ASCII case. */
+/** How a URL in `apply` may begin, compared in any ASCII case. */
 export const URL_PREFIXES = ["http://", "https://", "file://"] as const;
 
 /** Why the host will not serve, in its hello on the native-messaging port. */
-export const REFUSALS = ["not-google-chrome", "socket-in-use"] as const;
+export const REFUSALS = ["unsupported-browser", "socket-in-use"] as const;
 export type Refusal = (typeof REFUSALS)[number];

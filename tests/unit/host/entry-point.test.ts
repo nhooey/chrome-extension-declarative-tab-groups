@@ -14,13 +14,13 @@ import {
 } from "../../helpers/processes.ts";
 
 describe("the host's real entry point", () => {
-  it("refuses as not-google-chrome when its parent is not Google Chrome", async () => {
+  it("refuses as unsupported-browser when its parent is not Chrome or Brave", async () => {
     const folder = await shortTemporaryFolder();
     try {
       const socket = join(folder, "d", "h.sock");
       const host = startHost(socket, { entry: HOST_ENTRY });
       assert.deepEqual(await host.nextMessage(), {
-        hello: { refused: "not-google-chrome" },
+        hello: { refused: "unsupported-browser" },
       });
       assert.equal(await host.nextMessage(), null);
       assert.notEqual(await host.exited, 0);

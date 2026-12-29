@@ -1,85 +1,112 @@
-// The steps a plan is made of: plain data that the extension carries out
-// in order. No step focuses or raises a window: every tab opens inactive
-// and a created window opens unfocused, and no kind exists that could do
-// otherwise. One kind makes a tab active, and only the status page, in
-// place of a tab the plan closes while it is its window's active tab.
+// The steps `compileApply` emits: plain data executed in order by
+// `runSteps`. No step focuses a window or activates a tab, and
+// `discard-tab` steps are always ordered last because Chromium may
+// reassign a tab's ID upon discarding.
 
-import type { Color } from "../protocol/index.ts";
+import type { Color, SymbolicRef } from "../protocol/index.ts";
+import type { TabUpdateProperties } from "./tab-strip.ts";
 
-/**
- * A tab this plan opens, named by its role and position since it has no id
- * when the plan is made: the status page, the empty page, or the page of
- * `urls[index]`.
- */
-export type NewTab =
-  | { readonly role: "status" }
-  | { readonly role: "empty" }
-  | { readonly role: "url"; readonly index: number; readonly url: string };
-
-/** Every kind of step, in no particular order; a test pins this list. */
+/** Every kind of step; tests pin this list. */
 export const STEP_KINDS = [
   "create-window",
-  "open-in-window",
-  "create-group",
-  "open-in-group",
-  "move-first",
-  "activate-status-page",
-  "close",
-  "set-color",
-  "collapse",
+  "open-tab",
+  "update-tab",
+  "move-tab",
+  "group-tabs",
+  "ungroup-tabs",
+  "update-group",
+  "close-tabs",
   "wait-for-load",
+  "discard-tab",
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
-/**
- * One step. Each acts on the plan's group: the existing one, or the one its
- * `create-group` step makes.
- */
+/** How long `waitForLoad` waits for newly opened tabs to complete loading. */
+export const LOAD_TIMEOUT_MS = 30_000;
+
+export type WindowHandle =
+  | { readonly kind: "id"; readonly id: number }
+  | { readonly kind: "ref"; readonly ref: string };
+
+export type GroupHandle =
+  | { readonly kind: "id"; readonly id: number }
+  | { readonly kind: "ref"; readonly ref: string };
+
+export type TabHandle =
+  | { readonly kind: "id"; readonly id: number }
+  | { readonly kind: "slot"; readonly slot: string };
+
 export type Step =
-  /** Opens a new normal window, not focused, holding `tab`. */
-  | { readonly kind: "create-window"; readonly tab: NewTab }
-  /** Opens `tab`, inactive, at the end of the window's tab strip. */
   | {
-      readonly kind: "open-in-window";
-      readonly windowId: number;
-      readonly tab: NewTab;
+      readonly kind: "create-window";
+      readonly changeIndex: number;
+      readonly ref?: SymbolicRef;
+      readonly slot: string;
+      readonly url: string;
     }
-  /** Makes the plan's group from `tab`, with this title and colour. */
   | {
-      readonly kind: "create-group";
-      readonly tab: NewTab;
-      readonly title: string;
+      readonly kind: "open-tab";
+      readonly changeIndex: number;
+      readonly slot: string;
+      readonly window: WindowHandle;
+      readonly url: string;
+      readonly index?: number;
+      readonly pinned?: boolean;
+      readonly autoDiscardable?: boolean;
+      readonly muted?: boolean;
+    }
+  | {
+      readonly kind: "update-tab";
+      readonly changeIndex: number;
+      readonly tab: TabHandle;
+      readonly properties: TabUpdateProperties;
+    }
+  | {
+      readonly kind: "move-tab";
+      readonly changeIndex: number;
+      readonly tab: TabHandle;
+      readonly window?: WindowHandle;
+      readonly index: number;
+    }
+  | {
+      readonly kind: "group-tabs";
+      readonly changeIndex: number;
+      readonly ref?: SymbolicRef;
+      readonly tabs: readonly TabHandle[];
+      readonly group?: GroupHandle;
+      readonly createInWindow?: WindowHandle;
+      readonly title?: string;
       readonly color?: Color;
+      readonly collapsed?: boolean;
     }
-  /** Opens `tab`, inactive, as the group's first or last tab. */
   | {
-      readonly kind: "open-in-group";
-      readonly tab: NewTab;
-      readonly at: "start" | "end";
+      readonly kind: "ungroup-tabs";
+      readonly changeIndex: number;
+      readonly tabs: readonly TabHandle[];
     }
-  /** Moves an existing tab of the group to the group's first place. */
-  | { readonly kind: "move-first"; readonly tabId: number }
-  /**
-   * Makes the group's status page its window's active tab, in place of
-   * `replacing`, the window's active tab, which a later step closes; it
-   * does nothing when `replacing` is no longer the active tab by then.
-   * `tabId` is the status page's id, or null for the one this plan opens.
-   */
   | {
-      readonly kind: "activate-status-page";
-      readonly tabId: number | null;
-      readonly replacing: number;
+      readonly kind: "update-group";
+      readonly changeIndex: number;
+      readonly group: GroupHandle;
+      readonly title?: string;
+      readonly color?: Color;
+      readonly collapsed?: boolean;
     }
-  /** Closes existing tabs of the group. */
-  | { readonly kind: "close"; readonly tabIds: readonly number[] }
-  | { readonly kind: "set-color"; readonly color: Color }
-  | { readonly kind: "collapse" }
-  /** Waits until the tabs have loaded, or `timeoutMs` has passed. */
+  | {
+      readonly kind: "close-tabs";
+      readonly changeIndex: number;
+      readonly tabIds: readonly number[];
+    }
   | {
       readonly kind: "wait-for-load";
-      readonly tabs: readonly NewTab[];
+      readonly tabs: readonly {
+        readonly changeIndex: number;
+        readonly tab: TabHandle;
+      }[];
       readonly timeoutMs: number;
+    }
+  | {
+      readonly kind: "discard-tab";
+      readonly changeIndex: number;
+      readonly tab: TabHandle;
     };
-
-/** How long a plan waits for its opened tabs to load. */
-export const LOAD_TIMEOUT_MS = 30_000;

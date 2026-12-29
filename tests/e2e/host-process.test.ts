@@ -34,14 +34,15 @@ import {
   startHost,
 } from "../helpers/processes.ts";
 
-const status = '{"protocol":1,"command":"status"}\n';
+const queryMeta = '{"protocol":2,"command":"query","depth":"meta"}\n';
 
-const statusResponse = (chrome: string): Response => ({
-  protocol: 1,
+const metaResponse = (version: string): Response => ({
+  protocol: 2,
   ok: true,
-  command: "status",
-  extension: "0.1.0",
-  chrome,
+  command: "query",
+  capturedAt: 1000,
+  extension: "0.2.0",
+  browser: { name: "Google Chrome", version },
 });
 
 const exists = (path: string): Promise<boolean> =>
@@ -75,7 +76,7 @@ describe("the host as a process", () => {
 
   it("says hello once its socket is bound, in a folder and socket only the user's", async () => {
     const host = start();
-    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 1 } });
+    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 2 } });
     assert.equal((await stat(join(folder, "d"))).mode & 0o777, 0o700);
     assert.equal((await stat(socket)).mode & 0o777, 0o600);
     host.closePort();
@@ -86,13 +87,13 @@ describe("the host as a process", () => {
     const host = start();
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send(status);
+    client.send(queryMeta);
     const envelope = (await host.nextMessage()) as { id: string };
     assert.deepEqual(envelope, {
       id: envelope.id,
-      request: { protocol: 1, command: "status" },
+      request: { protocol: 2, command: "query", depth: "meta" },
     });
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     host.send({ id: envelope.id, response });
     assert.equal(await client.nextLine(), encode(response).trimEnd());
     client.socket.destroy();
@@ -102,15 +103,15 @@ describe("the host as a process", () => {
     const host = start();
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send('{"protocol":1,"command":"get"}\n');
+    client.send('{"protocol":2,"command":"apply"}\n');
     assert.equal(
       await client.nextLine(),
-      encode(failure("invalid-request", 'missing field "group"')).trimEnd(),
+      encode(failure("invalid-request", 'missing field "changes"')).trimEnd(),
     );
-    client.send(status);
+    client.send(queryMeta);
     assert.deepEqual(
       ((await host.nextMessage()) as { request: unknown }).request,
-      { protocol: 1, command: "status" },
+      { protocol: 2, command: "query", depth: "meta" },
       "the next message on the port is the valid request",
     );
     client.socket.destroy();
@@ -120,18 +121,18 @@ describe("the host as a process", () => {
     const host = start();
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send(status + status);
+    client.send(queryMeta + queryMeta);
     const first = (await host.nextMessage()) as { id: string };
     const second = (await host.nextMessage()) as { id: string };
-    host.send({ id: second.id, response: statusResponse("second") });
-    host.send({ id: first.id, response: statusResponse("first") });
+    host.send({ id: second.id, response: metaResponse("second") });
+    host.send({ id: first.id, response: metaResponse("first") });
     assert.equal(
       await client.nextLine(),
-      encode(statusResponse("first")).trimEnd(),
+      encode(metaResponse("first")).trimEnd(),
     );
     assert.equal(
       await client.nextLine(),
-      encode(statusResponse("second")).trimEnd(),
+      encode(metaResponse("second")).trimEnd(),
     );
     client.socket.destroy();
   });
@@ -174,7 +175,7 @@ describe("the host as a process", () => {
     await staleSocket(socket);
     assert.equal(await exists(socket), true);
     const host = start();
-    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 1 } });
+    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 2 } });
     const client = await connectClient(socket);
     client.socket.destroy();
   });
@@ -183,7 +184,7 @@ describe("the host as a process", () => {
     const host = start();
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send(status);
+    client.send(queryMeta);
     await host.nextMessage();
     host.closePort();
     assert.equal(
@@ -204,7 +205,7 @@ describe("the host as a process", () => {
     const host = start();
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send(status);
+    client.send(queryMeta);
     await host.nextMessage();
     host.child.kill("SIGTERM");
     assert.match((await client.nextLine()) ?? "", /"code":"not-connected"/);
@@ -252,7 +253,7 @@ describe("the host as a process", () => {
       );
       const servers = started.filter(
         (_, index) =>
-          JSON.stringify(hellos[index]) === '{"hello":{"protocol":1}}',
+          JSON.stringify(hellos[index]) === '{"hello":{"protocol":2}}',
       );
       assert.ok(
         servers.length <= 1,
@@ -274,12 +275,12 @@ describe("the host as a process", () => {
         assert.equal(entries[0], "h.sock");
         assert.match(entries[1] ?? "", /^h\.sock\.[0-9a-f]{8}\.claim$/);
         const client = await connectClient(socket);
-        client.send(status);
+        client.send(queryMeta);
         const envelope = (await server.nextMessage()) as { id: string };
-        server.send({ id: envelope.id, response: statusResponse("142.0") });
+        server.send({ id: envelope.id, response: metaResponse("158.0") });
         assert.equal(
           await client.nextLine(),
-          encode(statusResponse("142.0")).trimEnd(),
+          encode(metaResponse("158.0")).trimEnd(),
         );
         client.socket.destroy();
         server.closePort();
@@ -323,7 +324,7 @@ describe("the host as a process", () => {
       "the first host still waits on its client",
     );
     const second = start();
-    assert.deepEqual(await second.nextMessage(), { hello: { protocol: 1 } });
+    assert.deepEqual(await second.nextMessage(), { hello: { protocol: 2 } });
     held.destroy();
     assert.equal(await first.exited, 0);
     second.closePort();
@@ -335,7 +336,7 @@ describe("the host as a process", () => {
     const leftover = `${socket}.0123abcd.new`;
     await staleSocket(leftover);
     const host = start();
-    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 1 } });
+    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 2 } });
     assert.equal(await exists(leftover), false);
     host.closePort();
     assert.equal(await host.exited, 0);
@@ -347,7 +348,7 @@ describe("the host as a process", () => {
     const impostor = `${socket}.0123abcd.claim`;
     await writeFile(impostor, "kept");
     const host = start();
-    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 1 } });
+    assert.deepEqual(await host.nextMessage(), { hello: { protocol: 2 } });
     host.closePort();
     assert.equal(await host.exited, 0);
     assert.equal(await readFile(impostor, "utf8"), "kept");
@@ -368,7 +369,7 @@ describe("the host as a process", () => {
     });
     await host.nextMessage();
     const client = await connectClient(socket);
-    client.send(status);
+    client.send(queryMeta);
     await host.nextMessage();
     assert.equal(
       await client.nextLine(),
@@ -384,7 +385,7 @@ describe("the host as a process", () => {
     await host.nextMessage();
     host.child.stdout?.destroy();
     const client = await connectClient(socket);
-    client.send(status);
+    client.send(queryMeta);
     assert.match((await client.nextLine()) ?? "", /"code":"not-connected"/);
     assert.equal(await host.exited, 0);
     assert.equal(await exists(socket), false);

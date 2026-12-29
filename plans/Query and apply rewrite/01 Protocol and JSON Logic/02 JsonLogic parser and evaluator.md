@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 touches:
   - src/protocol/json-logic.ts
   - tests/unit/protocol/json-logic.test.ts

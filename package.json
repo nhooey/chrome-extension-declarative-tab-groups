@@ -1,6 +1,6 @@
 {
   "name": "declarative-tab-groups",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "files": [
@@ -9,12 +9,23 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "test": "node --test 'tests/**/*.test.ts'",
-    "typecheck": "tsc -p tsconfig.json && tsc -p src/protocol/tsconfig.json && tsc -p src/extension/tsconfig.json && tsc -p src/host/tsconfig.json && tsc -p src/command/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/protocol/tsconfig.json && tsc -p src/extension/tsconfig.json && tsc -p src/console/tsconfig.json && tsc -p src/host/tsconfig.json && tsc -p src/command/tsconfig.json"
   },
   "devDependencies": {
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@codemirror/view": "^6.44.5",
     "@types/chrome": "^0.3.7",
     "@types/node": "^26.6.6",
+    "bulma": "^1.0.4",
+    "codemirror": "^6.0.2",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "preact": "^11.3.0",
+    "pretty-ms": "^10.0.0",
+    "shell-quote": "^1.12.1",
+    "typescript": "^7.0.2",
+    "valibot": "^1.6.0"
   }
 }

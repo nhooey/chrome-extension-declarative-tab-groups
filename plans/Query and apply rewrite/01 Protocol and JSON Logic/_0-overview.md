@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - tree-schema-and-branded-types
   - jsonlogic-parser-and-evaluator

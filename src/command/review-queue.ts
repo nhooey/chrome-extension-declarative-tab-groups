@@ -1,8 +1,10 @@
 // `review-queue` edge: reads the queue (JSON or EDN), fetches GitHub PR/issue
 // states and open stacks via `gh`, reconciles the named tab group through
-// `declarative-tab-groups get`/`set`, and sends macOS notifications/sounds.
+// protocol `2` `declarative-tab-groups query` and `apply`, and sends macOS
+// notifications/sounds.
 
 import type { Browser } from "../host/guard.ts";
+import { PROTOCOL_VERSION } from "../protocol/index.ts";
 import {
   applescriptString,
   type CommandOutput,
@@ -17,6 +19,7 @@ import {
   announcement,
   type ChunkMode,
   delivered,
+  extractNamedGroup,
   githubRef,
   groupItems,
   groupUrls,
@@ -65,7 +68,10 @@ export type ReviewQueueEnv = {
   readonly spawnProcess: SpawnProcess;
   readonly which: WhichProgram;
   readonly sleepMs: (ms: number) => Promise<void>;
-  readonly runTabGroup: (args: readonly string[]) => Promise<ExecResult>;
+  readonly runTabGroup: (
+    args: readonly string[],
+    stdinText?: string,
+  ) => Promise<ExecResult>;
 };
 
 export type ReviewQueueIo = ReviewQueueEnv & {
@@ -80,10 +86,6 @@ const targetArgs = (
   ...(options.socket === undefined ? [] : ["--socket", options.socket]),
 ];
 
-/**
- * Plays `sound` asynchronously while showing `note` through
- * `terminal-notifier` (verifying delivery with `-list`), or `osascript`.
- */
 export const sendNotification = async (
   note: Notification,
   sound: string,
@@ -119,7 +121,6 @@ export const sendNotification = async (
   return {};
 };
 
-/** Sends the pre-load announcement with `sound`, then waits 1 second. */
 export const sendAnnouncement = async (
   note: Notification,
   sound: string,
@@ -133,50 +134,82 @@ export const sendAnnouncement = async (
   return outcome;
 };
 
-/** Reads the current URLs in `title` (`null` when no group has that title). */
+/** Reads the existing group ID and URLs for `title` via protocol `2` `query`. */
 export const readGroup = async (
   title: string,
   targetFlags: readonly string[],
   env: Pick<ReviewQueueEnv, "runTabGroup">,
 ): Promise<
-  | { readonly pages: readonly string[] | null }
+  | {
+      readonly groupId: number | null;
+      readonly pages: readonly string[] | null;
+    }
   | { readonly failure: string; readonly code?: string }
 > => {
+  const where = JSON.stringify({
+    group: { "===": [{ var: "group.title" }, title] },
+  });
   const raw = await env.runTabGroup([
-    "get",
+    "query",
     ...targetFlags,
-    "--group",
-    title,
+    "--where",
+    where,
+    "--caller",
+    "review-queue",
+    "--reason",
+    `Read group ${title}`,
     "--json",
   ]);
   const interpreted = interpretTabGroupResponse(raw);
   if ("failure" in interpreted) {
-    if (interpreted.code === "no-group") {
-      return { pages: null };
-    }
     return interpreted;
   }
-  const tabs = interpreted["tab-group"].tabs ?? [];
-  return { pages: tabs.map((tab) => tab.url) };
+  return extractNamedGroup(interpreted["tab-group"], title);
 };
 
-/** Sets the tab group `title` to `targetUrls`, creating an unfocused window if needed. */
+/** Reconciles the tab group `title` to `targetUrls` via protocol `2` `apply`. */
 export const setGroup = async (
   title: string,
+  groupId: number | null,
   targetUrls: readonly string[],
   targetFlags: readonly string[],
   env: Pick<ReviewQueueEnv, "runTabGroup">,
 ): Promise<ReconcileResult> => {
-  const raw = await env.runTabGroup([
-    "set",
-    ...targetFlags,
-    "--group",
-    title,
-    "--create-window",
-    "--json",
-    "--",
-    ...targetUrls,
-  ]);
+  const change =
+    groupId !== null
+      ? targetUrls.length === 0
+        ? { kind: "group", id: groupId, to: null }
+        : {
+            kind: "group",
+            id: groupId,
+            mode: "replace",
+            to: {
+              title,
+              tabs: targetUrls.map((url) => ({ url })),
+            },
+          }
+      : {
+          kind: "group",
+          to: {
+            createWindow: true,
+            title,
+            tabs: targetUrls.map((url) => ({ url })),
+          },
+        };
+  const payload = JSON.stringify({
+    protocol: PROTOCOL_VERSION,
+    command: "apply",
+    meta: {
+      caller: "review-queue",
+      reason: `Reconcile ${title} (${targetUrls.length} tab${targetUrls.length === 1 ? "" : "s"})`,
+    },
+    waitForLoad: true,
+    changes: [change],
+  });
+  const raw = await env.runTabGroup(
+    ["apply", ...targetFlags, "--from", "-", "--json"],
+    payload,
+  );
   const interpreted = interpretTabGroupResponse(raw);
   if ("failure" in interpreted) {
     return { failure: interpreted.failure };
@@ -184,10 +217,6 @@ export const setGroup = async (
   return { "tab-group": interpreted["tab-group"] };
 };
 
-/**
- * Reconciles the tab group `options.group` to `items`, skipping work when
- * the group already holds the exact URLs (or both are empty).
- */
 export const reconcile = async (
   options: Pick<
     ReviewQueueOptions,
@@ -223,7 +252,13 @@ export const reconcile = async (
           ...announceNote,
           ...(await sendAnnouncement(announceNote, options.announceSound, env)),
         };
-  const setOutcome = await setGroup(title, targetUrls, targetFlags, env);
+  const setOutcome = await setGroup(
+    title,
+    current.groupId,
+    targetUrls,
+    targetFlags,
+    env,
+  );
   const readyNote =
     options.notify && setOutcome["tab-group"] !== undefined
       ? notification(items)
@@ -336,7 +371,6 @@ const QUEUE_CODECS: Readonly<Record<QueueFormat, QueueCodec>> = {
   },
 };
 
-/** Runs `review-queue` end to end. */
 export const runReviewQueue = async (
   options: ReviewQueueOptions,
   io: ReviewQueueIo,

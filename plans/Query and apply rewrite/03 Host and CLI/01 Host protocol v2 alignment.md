@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - protocol-v2-codec-and-docs
 touches:

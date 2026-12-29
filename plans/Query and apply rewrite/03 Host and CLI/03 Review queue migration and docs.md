@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - query-and-apply-cli-subcommands
   - service-worker-history-and-cleanup

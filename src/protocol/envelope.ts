@@ -1,21 +1,16 @@
-// The messages the host and the extension exchange on the native-messaging
-// port, which carries several clients' requests at once. Chrome hands each
+// Native-messaging envelopes validated with Valibot. Chrome hands each
 // message over already decoded, so these validate values, not lines.
 
+import * as v from "valibot";
+
 import {
-  anything,
-  type Check,
   describe,
   fail,
   isJsonObject,
   type JsonObject,
-  literal,
   mapError,
-  object,
-  oneOf,
   own,
-  quote,
-  string,
+  parseWith,
   succeed,
 } from "./check.ts";
 import { type ErrorCode, PROTOCOL_VERSION, REFUSALS } from "./constants.ts";
@@ -36,25 +31,29 @@ const fault = (
 ): { readonly ok: false; readonly error: EnvelopeFault } =>
   fail({ id, failure: failure(code, message) });
 
-const id: Check<string> = (value, path) => {
-  const checked = string(value, path);
-  return checked.ok && checked.value === ""
-    ? fail(`field ${quote(path)} must not be empty`)
-    : checked;
-};
+const nonEmptyIdSchema = v.pipe(v.string(), v.nonEmpty("must not be empty"));
 
-/** The envelope's `id`, when it has a valid one. */
 const idOf = (value: JsonObject): string | null => {
-  const checked = id(own(value, "id"), "id");
+  const checked = parseWith(nonEmptyIdSchema, own(value, "id"));
   return checked.ok ? checked.value : null;
 };
 
-const helloBody: Check<Hello["hello"]> = (value, path) =>
-  isJsonObject(value) && Object.hasOwn(value, "refused")
-    ? object({ refused: oneOf(REFUSALS) })(value, path)
-    : object({ protocol: literal(PROTOCOL_VERSION) })(value, path);
+const helloSchema = v.strictObject({
+  hello: v.union([
+    v.strictObject({ refused: v.picklist(REFUSALS) }),
+    v.strictObject({ protocol: v.literal(PROTOCOL_VERSION) }),
+  ]),
+});
 
-const helloShape: Check<Hello> = object({ hello: helloBody });
+const requestEnvelopeSchema = v.strictObject({
+  id: nonEmptyIdSchema,
+  request: v.unknown(),
+});
+
+const responseEnvelopeSchema = v.strictObject({
+  id: nonEmptyIdSchema,
+  response: v.unknown(),
+});
 
 const validateHello = (value: JsonObject): Result<Hello, EnvelopeFault> => {
   const body = own(value, "hello");
@@ -69,15 +68,11 @@ const validateHello = (value: JsonObject): Result<Hello, EnvelopeFault> => {
       `the host's protocol is ${describe(own(body, "protocol"))}; this extension speaks protocol ${PROTOCOL_VERSION}`,
     );
   }
-  return mapError(helloShape(value, ""), (message) => ({
+  return mapError(parseWith<Hello>(helloSchema, value), (message) => ({
     id: null,
     failure: failure("internal", `malformed hello: ${message}`),
   }));
 };
-
-const requestEnvelopeShape = object({ id, request: anything });
-
-const responseEnvelopeShape = object({ id, response: anything });
 
 /**
  * Validates a message from the host: its hello, or a request envelope. A
@@ -93,7 +88,7 @@ export const validateHostMessage = (
   if (Object.hasOwn(value, "hello")) {
     return validateHello(value);
   }
-  const shape = requestEnvelopeShape(value, "");
+  const shape = parseWith(requestEnvelopeSchema, value);
   if (!shape.ok) {
     return fault(idOf(value), "internal", `malformed envelope: ${shape.error}`);
   }
@@ -114,7 +109,7 @@ export const validateExtensionMessage = (
   if (!isJsonObject(value)) {
     return fault(null, "internal", "a native message must be a JSON object");
   }
-  const shape = responseEnvelopeShape(value, "");
+  const shape = parseWith(responseEnvelopeSchema, value);
   if (!shape.ok) {
     return fault(idOf(value), "internal", `malformed envelope: ${shape.error}`);
   }

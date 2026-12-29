@@ -34,7 +34,7 @@ if "$package/libexec/declarative-tab-groups-host" </dev/null >hello; then
   echo "the host served outside Google Chrome" >&2
   exit 1
 fi
-expected='{"hello":{"refused":"not-google-chrome"}}'
+expected='{"hello":{"refused":"unsupported-browser"}}'
 actual="$(tail -c +5 hello)"
 if [ "$actual" != "$expected" ]; then
   echo "the host said $actual, not $expected" >&2

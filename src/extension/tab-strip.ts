@@ -1,13 +1,10 @@
-// The one way the extension's code reaches Chrome's tabs, windows, groups
-// and scripts: `TabStrip`, a narrowed interface naming exactly the Chrome
-// operations the extension needs, with Chrome's names and shapes. None of
-// them can focus a window: it has no `windows.update` or `tabs.highlight`,
-// `tabs.create` takes only `active: false`, and `windows.create` only
-// `focused: false`. `tabs.update` takes only `{ active: true }`, which
-// makes a tab its window's active tab without focusing the window; the
-// extension calls it for its status page alone. The service worker hands
-// Chrome itself to `narrowTabStrip`, which type-checks Chrome against the
-// interface and keeps only these operations and their named fields.
+// The one way the extension's engine reaches Chrome's tabs, windows,
+// groups and scripts: `TabStrip`, a narrowed interface naming exactly the
+// Chrome operations the engine needs, with Chrome's names and shapes.
+// None of them can focus a window or activate a tab: there is no
+// `windows.update` or `tabs.highlight`, `tabs.create` takes only
+// `active: false`, `windows.create` only `focused: false`, and
+// `tabs.update` excludes `active` and `highlighted`.
 
 import type { Color } from "../protocol/index.ts";
 import { type FrameResult, hasUnsubmittedForm } from "./form-check.ts";
@@ -22,9 +19,15 @@ export type ChromeTab = {
   readonly pendingUrl?: string | undefined;
   readonly title?: string | undefined;
   readonly status?: string | undefined;
+  readonly active: boolean;
+  readonly pinned: boolean;
   readonly discarded: boolean;
   /** Whether Chrome froze the tab; absent before Chrome 132. */
   readonly frozen?: boolean | undefined;
+  readonly autoDiscardable: boolean;
+  readonly audible?: boolean | undefined;
+  readonly mutedInfo?: { readonly muted?: boolean | undefined } | undefined;
+  readonly lastAccessed?: number | undefined;
 };
 
 /** The fields of a `chrome.tabGroups.TabGroup` the extension reads. */
@@ -39,39 +42,56 @@ export type ChromeGroup = {
 /** The fields of a `chrome.windows.Window` the extension reads. */
 export type ChromeWindow = {
   readonly id?: number | undefined;
+  readonly focused: boolean;
   readonly tabs?: readonly ChromeTab[] | undefined;
 };
 
-type NormalWindows = { windowTypes: "normal"[] };
+type NormalWindows = { readonly windowTypes: "normal"[] };
+type PopulatedNormalWindows = {
+  readonly windowTypes: "normal"[];
+  readonly populate: true;
+};
+
+export type TabUpdateProperties = {
+  readonly url?: string;
+  readonly pinned?: boolean;
+  readonly autoDiscardable?: boolean;
+  readonly muted?: boolean;
+};
 
 export type TabStrip = {
   readonly tabs: {
-    /** The tabs of a group, or the active tab of a window. */
-    readonly query: (
-      query: { groupId: number } | { windowId: number; active: true },
-    ) => Promise<readonly ChromeTab[]>;
     readonly get: (tabId: number) => Promise<ChromeTab>;
     readonly create: (properties: {
-      windowId: number;
-      url: string;
-      index?: number;
-      active: false;
+      readonly windowId: number;
+      readonly url: string;
+      readonly index?: number;
+      readonly pinned?: boolean;
+      readonly active: false;
     }) => Promise<ChromeTab>;
-    readonly group: (
-      options:
-        | { tabIds: number; groupId: number }
-        | { tabIds: number; createProperties: { windowId: number } },
-    ) => Promise<number>;
-    readonly move: (
-      tabId: number,
-      properties: { index: number },
-    ) => Promise<unknown>;
-    readonly remove: (tabIds: number[]) => Promise<void>;
-    /** Makes the tab its window's active tab; nothing else can be updated. */
+    /** Updates non-activating tab fields only; `active` and `highlighted` are forbidden. */
     readonly update: (
       tabId: number,
-      properties: { active: true },
+      properties: TabUpdateProperties,
+    ) => Promise<ChromeTab | undefined>;
+    readonly move: (
+      tabId: number,
+      properties: { readonly windowId?: number; readonly index: number },
     ) => Promise<unknown>;
+    readonly group: (
+      options:
+        | {
+            readonly tabIds: number | [number, ...number[]];
+            readonly groupId: number;
+          }
+        | {
+            readonly tabIds: number | [number, ...number[]];
+            readonly createProperties: { readonly windowId: number };
+          },
+    ) => Promise<number>;
+    readonly ungroup: (tabIds: [number, ...number[]]) => Promise<void>;
+    readonly discard: (tabId: number) => Promise<ChromeTab | undefined>;
+    readonly remove: (tabIds: number[]) => Promise<void>;
   };
   readonly tabGroups: {
     readonly query: (
@@ -79,24 +99,28 @@ export type TabStrip = {
     ) => Promise<readonly ChromeGroup[]>;
     readonly update: (
       groupId: number,
-      properties: { title?: string; color?: Color; collapsed?: boolean },
+      properties: {
+        readonly title?: string;
+        readonly color?: Color;
+        readonly collapsed?: boolean;
+      },
     ) => Promise<unknown>;
   };
   readonly windows: {
     readonly getAll: (
-      options: NormalWindows,
+      options: PopulatedNormalWindows,
     ) => Promise<readonly ChromeWindow[]>;
     readonly getLastFocused: (options: NormalWindows) => Promise<ChromeWindow>;
     readonly create: (data: {
-      url: string;
-      focused: false;
-      type: "normal";
+      readonly url: string;
+      readonly focused: false;
+      readonly type: "normal";
     }) => Promise<ChromeWindow | undefined>;
   };
   readonly scripting: {
-    /** Runs the form check, `hasUnsubmittedForm`, in every frame of the tab; it injects nothing else. */
+    /** Runs the form check, `hasUnsubmittedForm`, in every frame of the tab; injects nothing else. */
     readonly executeScript: (injection: {
-      target: { tabId: number; allFrames: true };
+      readonly target: { readonly tabId: number; readonly allFrames: true };
     }) => Promise<readonly FrameResult[]>;
   };
   readonly extension: {
@@ -112,12 +136,17 @@ export type TabStrip = {
 export type ChromeTabStrip = Omit<TabStrip, "scripting"> & {
   readonly scripting: {
     readonly executeScript: (injection: {
-      target: { tabId: number; allFrames: true };
-      func: () => boolean;
-      injectImmediately: true;
+      readonly target: { readonly tabId: number; readonly allFrames: true };
+      readonly func: () => boolean;
+      readonly injectImmediately: true;
     }) => Promise<readonly FrameResult[]>;
   };
 };
+
+const copyTabIds = (
+  tabIds: number | [number, ...number[]],
+): number | [number, ...number[]] =>
+  Array.isArray(tabIds) ? ([...tabIds] as [number, ...number[]]) : tabIds;
 
 /**
  * A `TabStrip` holding only the interface's operations, each calling the
@@ -127,35 +156,50 @@ export type ChromeTabStrip = Omit<TabStrip, "scripting"> & {
  */
 export const narrowTabStrip = (source: ChromeTabStrip): TabStrip => ({
   tabs: {
-    query: (query) =>
-      source.tabs.query(
-        "groupId" in query
-          ? { groupId: query.groupId }
-          : { windowId: query.windowId, active: true },
-      ),
     get: (tabId) => source.tabs.get(tabId),
     create: (properties) =>
       source.tabs.create({
         windowId: properties.windowId,
         url: properties.url,
         ...(properties.index === undefined ? {} : { index: properties.index }),
+        ...(properties.pinned === undefined
+          ? {}
+          : { pinned: properties.pinned }),
         active: false,
+      }),
+    update: (tabId, properties) =>
+      source.tabs.update(tabId, {
+        ...(properties.url === undefined ? {} : { url: properties.url }),
+        ...(properties.pinned === undefined
+          ? {}
+          : { pinned: properties.pinned }),
+        ...(properties.autoDiscardable === undefined
+          ? {}
+          : { autoDiscardable: properties.autoDiscardable }),
+        ...(properties.muted === undefined ? {} : { muted: properties.muted }),
+      }),
+    move: (tabId, properties) =>
+      source.tabs.move(tabId, {
+        ...(properties.windowId === undefined
+          ? {}
+          : { windowId: properties.windowId }),
+        index: properties.index,
       }),
     group: (options) =>
       source.tabs.group(
         "groupId" in options
-          ? { tabIds: options.tabIds, groupId: options.groupId }
+          ? { tabIds: copyTabIds(options.tabIds), groupId: options.groupId }
           : {
-              tabIds: options.tabIds,
+              tabIds: copyTabIds(options.tabIds),
               createProperties: {
                 windowId: options.createProperties.windowId,
               },
             },
       ),
-    move: (tabId, properties) =>
-      source.tabs.move(tabId, { index: properties.index }),
+    ungroup: (tabIds) =>
+      source.tabs.ungroup([...tabIds] as [number, ...number[]]),
+    discard: (tabId) => source.tabs.discard(tabId),
     remove: (tabIds) => source.tabs.remove([...tabIds]),
-    update: (tabId) => source.tabs.update(tabId, { active: true }),
   },
   tabGroups: {
     query: () => source.tabGroups.query({}),
@@ -169,7 +213,8 @@ export const narrowTabStrip = (source: ChromeTabStrip): TabStrip => ({
       }),
   },
   windows: {
-    getAll: () => source.windows.getAll({ windowTypes: ["normal"] }),
+    getAll: () =>
+      source.windows.getAll({ windowTypes: ["normal"], populate: true }),
     getLastFocused: () =>
       source.windows.getLastFocused({ windowTypes: ["normal"] }),
     create: (data) =>
@@ -217,17 +262,10 @@ export const within = async <T>(
   }
 };
 
-/** The URLs of the extension's own pages, from `chrome.runtime.getURL`. */
-export type ExtensionPages = {
-  readonly empty: string;
-  readonly status: string;
-};
-
 /** What the extension's commands act through. */
 export type Edge = {
   readonly tabStrip: TabStrip;
   readonly clock: Clock;
-  readonly pages: ExtensionPages;
   /**
    * Aborts once the request being served is given up at its deadline;
    * from then on its run calls Chrome no more.

@@ -293,7 +293,7 @@ export const run = async (io: HostIo): Promise<number> => {
     new Promise((resolve) => {
       io.stdout.write(encodeFrame(message, io.byteOrder), () => resolve());
     });
-  const refuse = async (refused: "not-google-chrome" | "socket-in-use") => {
+  const refuse = async (refused: "unsupported-browser" | "socket-in-use") => {
     const hello: Hello = { hello: { refused } };
     await writeFrame(hello);
     return 1;
@@ -305,7 +305,7 @@ export const run = async (io: HostIo): Promise<number> => {
     report(
       `refusing to serve: the browser that started the host is neither Google Chrome nor Brave (${parent ?? "unknown"})`,
     );
-    return refuse("not-google-chrome");
+    return refuse("unsupported-browser");
   }
   if (!isExtensionOrigin(io.args[0])) {
     report(

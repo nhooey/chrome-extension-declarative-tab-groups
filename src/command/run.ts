@@ -1,18 +1,17 @@
-// The command's edge: it reads `--urls-from`, sends one request line to the
-// host's socket, reads one response line, and prints. It connects once:
-// it never starts Chrome or any other program, and never retries.
-// `install` and `uninstall` go to their own edge, `install.ts`.
+// The command's edge: reads `--where-from` / `--from` payloads, validates
+// protocol `2` requests, discovers live host sockets, exchanges one NDJSON
+// line, and renders the response.
 
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { PassThrough, type Readable, Writable } from "node:stream";
 
-import { encode, type Request, validateRequest } from "../protocol/index.ts";
 import { MAX_FRAME_BYTES } from "../host/frame.ts";
 import { INITIAL_LINE_STATE, splitLines } from "../host/lines.ts";
 import { REQUEST_TIMEOUT_MS } from "../host/router.ts";
 import { type Environment, explicitSocketPath } from "../host/socket-path.ts";
+import { encode, type Request, validateRequest } from "../protocol/index.ts";
 import {
   type CommandOutput,
   type ExecResult,
@@ -28,27 +27,19 @@ import {
 import { parseArguments, type RequestCommand, usageText } from "./arguments.ts";
 import { discoverLiveHosts, resolveTarget } from "./discover.ts";
 import { runFocus } from "./focus.ts";
-import { runSetup, type SetupIo } from "./install.ts";
 import { PROGRAM } from "./help.ts";
-import {
-  EXIT,
-  type Outcome,
-  output,
-  requestFor,
-  urlsFromText,
-} from "./output.ts";
+import { runSetup, type SetupIo } from "./install.ts";
+import { buildRawRequest, EXIT, type Outcome, output } from "./output.ts";
 import { runReviewQueue } from "./review-queue.ts";
 import { VERSION } from "./version.ts";
 import { runWake, runWhich } from "./which.ts";
 
 export type CommandIo = SetupIo & {
-  /** The arguments after the program's path. */
   readonly args: readonly string[];
   readonly env: Environment;
   readonly stdin: Readable;
   readonly stdout: Writable;
   readonly stderr: Writable;
-  /** How long to wait for the response line before giving up as `not-connected`. */
   readonly deadlineMs: number;
   readonly runProcess?: RunProcess;
   readonly spawnProcess?: SpawnProcess;
@@ -58,10 +49,6 @@ export type CommandIo = SetupIo & {
   readonly clockSeconds?: () => number;
 };
 
-/**
- * How long the command waits for its answer: the host answers every
- * request within its own 120 seconds, and the margin covers the trip.
- */
 export const RESPONSE_DEADLINE_MS = REQUEST_TIMEOUT_MS + 10_000;
 
 const write = (stream: Writable, text: string): Promise<void> =>
@@ -80,29 +67,27 @@ const readAll = async (stream: Readable): Promise<string> => {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** `set`'s URLs, from its arguments, its file or standard input. */
-const readUrls = async (
+const readPayloadText = async (
   command: RequestCommand,
   stdin: Readable,
-): Promise<readonly string[]> => {
-  if (command.command !== "set") {
-    return [];
+): Promise<string | undefined> => {
+  if (command.command === "status") {
+    return undefined;
   }
-  if (command.urls.kind === "arguments") {
-    return command.urls.urls;
+  if (command.command === "query") {
+    if (command.where === undefined) {
+      return undefined;
+    }
+    if (command.where.kind === "inline") {
+      return command.where.text;
+    }
+    return command.where.path === "-"
+      ? readAll(stdin)
+      : readFile(command.where.path, "utf8");
   }
-  const text =
-    command.urls.path === "-"
-      ? await readAll(stdin)
-      : await readFile(command.urls.path, "utf8");
-  return urlsFromText(text);
+  return command.from === "-" ? readAll(stdin) : readFile(command.from, "utf8");
 };
 
-/**
- * Sends the request line and reads the first response line. A connection
- * that fails, closes before a whole line, or brings no line within
- * `deadlineMs`, is `not-connected`.
- */
 const exchange = (
   path: string,
   request: Request,
@@ -201,7 +186,6 @@ const makeBrowserIo = (io: CommandIo) => {
   };
 };
 
-/** Runs the command and resolves to its exit status once its output is written. */
 export const runCommand = async (io: CommandIo): Promise<number> => {
   const invocation = parseArguments(io.args);
   switch (invocation.kind) {
@@ -252,11 +236,11 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
             file === undefined || file === "-"
               ? readAll(io.stdin)
               : readFile(file, "utf8"),
-          runTabGroup: async (args): Promise<ExecResult> => {
+          runTabGroup: async (args, stdinText): Promise<ExecResult> => {
             const out = captureBuffer();
             const err = captureBuffer();
             const stdin = new PassThrough();
-            stdin.end();
+            stdin.end(stdinText ?? "");
             const exit = await runCommand({
               ...io,
               args,
@@ -269,24 +253,29 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
         }),
       );
     }
-    case "set":
-    case "get":
+    case "query":
+    case "apply":
     case "status":
       break;
   }
   const subcommand = command.command;
-  const urls = await readUrls(command, io.stdin).then(
+  const payload = await readPayloadText(command, io.stdin).then(
     (value) => ({ ok: true as const, value }),
     (error: unknown) => ({ ok: false as const, error: messageOf(error) }),
   );
-  if (!urls.ok) {
+  if (!payload.ok) {
     await write(
       io.stderr,
-      usageText(`cannot read the URLs: ${urls.error}`, subcommand),
+      usageText(`cannot read input: ${payload.error}`, subcommand),
     );
     return EXIT.usage;
   }
-  const request = validateRequest(requestFor(command, urls.value));
+  const raw = buildRawRequest(command, payload.value);
+  if (!raw.ok) {
+    await write(io.stderr, usageText(raw.error, subcommand));
+    return EXIT.usage;
+  }
+  const request = validateRequest(raw.value);
   if (!request.ok) {
     await write(io.stderr, usageText(request.error.error.message, subcommand));
     return EXIT.usage;
@@ -297,7 +286,6 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
     return EXIT.usage;
   }
   let targetPath: string;
-  let resolvedBrowser = command.browser;
   if (explicit.value !== null) {
     targetPath = explicit.value;
   } else {
@@ -331,13 +319,11 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
       return result.status;
     }
     targetPath = target.host.path;
-    resolvedBrowser = target.host.browser;
   }
   const result = output(
     command,
     await exchange(targetPath, request.value, io.deadlineMs),
     VERSION,
-    resolvedBrowser,
   );
   await write(io.stdout, result.stdout);
   await write(io.stderr, result.stderr);

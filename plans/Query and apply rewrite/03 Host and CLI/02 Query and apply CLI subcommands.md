@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - host-protocol-v2-alignment
 touches:

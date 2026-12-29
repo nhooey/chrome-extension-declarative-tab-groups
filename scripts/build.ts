@@ -1,8 +1,8 @@
 // Writes the unpacked extension into one folder: manifest.json, the
-// bundled service worker, and the empty page, the status page with its
-// stylesheet and the options page, each with its bundled script. `npm run
-// build` writes it to dist/extension/; a test builds it into a folder of
-// its own. `buildPrograms` bundles the command and the host the same way.
+// bundled service worker (zero UI dependencies), and the toolbar command
+// console (HTML, CSS, and Preact + CodeMirror 6 bundle). `npm run build`
+// writes it to dist/extension/; a test builds it into a folder of its own.
+// `buildPrograms` bundles the command and the host the same way.
 
 import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,27 +12,19 @@ import { build, type Plugin } from "esbuild";
 
 import { APPLESCRIPT_FILES } from "../src/command/applescript-templates.ts";
 
-const source = (name: string): string =>
-  fileURLToPath(new URL(`../src/extension/${name}`, import.meta.url));
+const fromRepo = (relativePath: string): string =>
+  fileURLToPath(new URL(`../${relativePath}`, import.meta.url));
 
 const publicAsset = (name: string): string =>
   fileURLToPath(new URL(`../public/${name}`, import.meta.url));
 
-/** The files copied as they are. */
-const STATIC_FILES = [
-  "manifest.json",
-  "empty.html",
-  "status.html",
-  "status.css",
-  "options.html",
-] as const;
+/** The files copied as they are into the unpacked extension (`console.css` is emitted by esbuild). */
+const STATIC_FILES = ["manifest.json", "console.html"] as const;
 
-/** Each bundle's name in the output folder, and its entry point. */
+/** Each bundle's name in the output folder, and its repository-relative entry point. */
 const BUNDLES = {
-  "service-worker": "background.ts",
-  empty: "empty.ts",
-  status: "status.ts",
-  options: "options.ts",
+  "service-worker": "src/extension/background.ts",
+  console: "src/console/main.tsx",
 } as const;
 
 /** The oldest Chrome the bundles must run in: manifest.json's `minimum_chrome_version`. */
@@ -43,13 +35,15 @@ export const buildExtension = async (outDir: string): Promise<void> => {
   await mkdir(outDir, { recursive: true });
   await build({
     entryPoints: Object.fromEntries(
-      Object.entries(BUNDLES).map(([name, entry]) => [name, source(entry)]),
+      Object.entries(BUNDLES).map(([name, entry]) => [name, fromRepo(entry)]),
     ),
     outdir: outDir,
     bundle: true,
     format: "esm",
     platform: "browser",
     target: TARGET,
+    jsx: "automatic",
+    jsxImportSource: "preact",
     logLevel: "warning",
   });
   await Promise.all(
