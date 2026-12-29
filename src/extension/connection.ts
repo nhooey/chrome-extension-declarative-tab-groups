@@ -7,7 +7,7 @@
 // it, waits up to 10 seconds for the host's hello, then serves requests.
 // A lost port, a host that says no hello in time, or one that refuses with
 // `socket-in-use`, sets a reconnect alarm that fires every 30 seconds until
-// a hello is accepted; a host that refuses with `not-google-chrome` stops
+// a hello is accepted; a host that refuses with `unsupported-browser` stops
 // the worker for good.
 
 import {
@@ -96,12 +96,12 @@ const onHello = (state: ConnectionState, hello: Hello["hello"]): Transition => {
   if ("protocol" in hello) {
     return to(SERVING, { kind: "cancel-reconnect" });
   }
-  return hello.refused === "not-google-chrome"
+  return hello.refused === "unsupported-browser"
     ? to(
         STOPPED,
         { kind: "disconnect" },
         { kind: "cancel-reconnect" },
-        log("the host refused this browser as not Google Chrome; stopping"),
+        log("the host refused this browser as unsupported; stopping"),
       )
     : retryLater("the host refused: another host serves the socket");
 };

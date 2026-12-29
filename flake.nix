@@ -1,5 +1,5 @@
 {
-  description = "declarative-tab-groups: a Chrome extension, native host and command that set a named tab group's exact tabs from any local program, without taking focus";
+  description = "declarative-tab-groups: a Chrome and Brave extension, native host, CLI, and command console to query and declaratively reconcile windows, tab groups, and tabs without taking focus";
 
   inputs = {
     # Rolling, for a current Node: the tests run TypeScript straight through

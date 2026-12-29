@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - narrowed-tab-strip-and-fake-chrome
 touches:

@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 touches:
   - src/protocol/constants.ts
   - src/protocol/schema.ts

@@ -1,13 +1,12 @@
-// The unpacked extension `npm run build` writes: every file the manifest
-// and the extension's pages name is there, no page holds inline script,
-// and the empty page names its group.
+// The unpacked extension `npm run build` writes: manifest, service worker
+// (with zero UI dependencies), and toolbar command console page, stylesheet,
+// and bundle, with no inline scripts.
 
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { runInNewContext } from "node:vm";
 
 import { buildExtension } from "../../../scripts/build.ts";
 
@@ -25,65 +24,48 @@ describe("the unpacked extension", () => {
     await rm(parent, { recursive: true, force: true });
   });
 
-  it("holds the manifest, the service worker and the extension's pages", async () => {
+  it("holds strictly manifest, service worker, and command console files", async () => {
     assert.deepEqual((await readdir(out)).toSorted(), [
-      "empty.html",
-      "empty.js",
+      "console.css",
+      "console.html",
+      "console.js",
       "manifest.json",
-      "options.html",
-      "options.js",
       "service-worker.js",
-      "status.css",
-      "status.html",
-      "status.js",
     ]);
     const manifest = JSON.parse(
       await readFile(join(out, "manifest.json"), "utf8"),
     );
     assert.equal(manifest.background.service_worker, "service-worker.js");
-    assert.equal(manifest.options_ui.page, "options.html");
-    for (const name of ["empty", "status", "options"]) {
-      assert.ok(
-        (await readFile(join(out, `${name}.html`), "utf8")).includes(
-          `<script src="${name}.js" defer></script>`,
-        ),
-        name,
-      );
-    }
+    assert.equal(manifest.options_ui, undefined);
+    assert.ok(manifest.action !== undefined);
+
+    const html = await readFile(join(out, "console.html"), "utf8");
+    assert.ok(html.includes('<link rel="stylesheet" href="console.css" />'));
     assert.ok(
-      (await readFile(join(out, "status.html"), "utf8")).includes(
-        '<link rel="stylesheet" href="status.css" />',
-      ),
+      html.includes('<script type="module" src="console.js" defer></script>'),
     );
   });
 
-  it("puts no inline script on the extension's pages", async () => {
-    for (const name of ["empty", "status", "options"]) {
-      const page = await readFile(join(out, `${name}.html`), "utf8");
-      assert.equal(page.split("<script").length - 1, 1, name);
-      assert.ok(!page.includes("<script>"), name);
-    }
+  it("puts no inline script on console.html", async () => {
+    const page = await readFile(join(out, "console.html"), "utf8");
+    assert.equal(page.split("<script").length - 1, 1);
+    assert.ok(!page.includes("<script>"));
   });
 
-  it("bundles the service worker into one file", async () => {
+  it("bundles the service worker into one file with zero UI dependencies", async () => {
     const worker = await readFile(join(out, "service-worker.js"), "utf8");
     assert.doesNotMatch(worker, /^\s*import\s/m);
     assert.match(worker, /io\.github\.nhooey\.declarative_tab_groups/);
+    assert.doesNotMatch(worker, /preact|@codemirror|CodeMirror|bulma/i);
   });
 
-  it("names the group on the empty page", async () => {
-    const script = await readFile(join(out, "empty.js"), "utf8");
-    const heading = { textContent: "this tab is in" };
-    const document = {
-      title: "Empty tab group",
-      getElementById: (id: string) => (id === "group" ? heading : null),
-    };
-    runInNewContext(script, {
-      URLSearchParams,
-      location: { search: "?group=Read%20later" },
-      document,
-    });
-    assert.equal(document.title, "Read later (empty)");
-    assert.equal(heading.textContent, "Read later");
+  it("bundles the console UI and Bulma CSS into self-contained local files", async () => {
+    const consoleBundle = await readFile(join(out, "console.js"), "utf8");
+    assert.doesNotMatch(consoleBundle, /^\s*import\s/m);
+    assert.ok(consoleBundle.length > 10_000);
+
+    const css = await readFile(join(out, "console.css"), "utf8");
+    assert.match(css, /--bulma-/);
+    assert.doesNotMatch(css, /https?:\/\//);
   });
 });

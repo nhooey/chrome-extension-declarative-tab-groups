@@ -59,12 +59,12 @@ describe("the bundled programs", () => {
     });
   });
 
-  it("runs the host, which refuses outside Google Chrome", async () => {
+  it("runs the host, which refuses outside Google Chrome and Brave", async () => {
     const host = startHost(join(folder, "d", "h.sock"), {
       entry: join(out, "declarative-tab-groups-host.mjs"),
     });
     assert.deepEqual(await host.nextMessage(), {
-      hello: { refused: "not-google-chrome" },
+      hello: { refused: "unsupported-browser" },
     });
     assert.notEqual(await host.exited, 0);
   });

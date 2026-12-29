@@ -1,75 +1,187 @@
+// Protocol `2` response schemas built with Valibot.
+
+import * as v from "valibot";
+
 import {
-  arrayOf,
-  boolean,
-  type Check,
-  count,
+  countSchema,
   describe,
   fail,
+  finiteNumberSchema,
+  groupIdSchema,
   isJsonObject,
-  literal,
   mapError,
-  object,
-  oneOf,
   own,
-  string,
+  parseWith,
+  symbolicRefSchema,
+  tabIdSchema,
+  windowIdSchema,
 } from "./check.ts";
 import {
+  COLORS,
   COMMANDS,
-  type Command,
   ERROR_CODES,
   type ErrorCode,
   PROTOCOL_VERSION,
 } from "./constants.ts";
-import type { Failure, Response, Result, Success } from "./types.ts";
+import {
+  FORM_STATES,
+  NODE_KINDS,
+  SKIP_REASONS,
+  TAB_STATUSES,
+} from "./schema.ts";
+import type {
+  ApplySuccess,
+  Failure,
+  PreconditionMismatch,
+  QuerySuccess,
+  Response,
+  Result,
+} from "./types.ts";
 
-/** The failure response with this code and message. */
-export const failure = (code: ErrorCode, message: string): Failure => ({
+/** The failure response with this code, message, and optional precondition mismatches. */
+export const failure = (
+  code: ErrorCode,
+  message: string,
+  mismatches?: readonly PreconditionMismatch[],
+): Failure => ({
   protocol: PROTOCOL_VERSION,
   ok: false,
-  error: { code, message },
+  error: {
+    code,
+    message,
+    ...(mismatches === undefined ? {} : { mismatches }),
+  },
 });
 
-const protocol = literal(PROTOCOL_VERSION);
+const protocolSchema = v.literal(PROTOCOL_VERSION);
 
-const tab = object({ url: string, title: string });
-
-const failureShape: Check<Failure> = object({
-  protocol,
-  ok: literal(false),
-  error: object({ code: oneOf(ERROR_CODES), message: string }),
+const browserInfoSchema = v.strictObject({
+  name: v.string(),
+  version: v.string(),
 });
 
-const successShapes: {
-  readonly [C in Command]: Check<Extract<Success, { command: C }>>;
-} = {
-  set: object({
-    protocol,
-    ok: literal(true),
-    command: literal("set"),
-    group: object({ title: string, windowId: count, created: boolean }),
-    opened: count,
-    closed: count,
-    kept: arrayOf(tab),
-    unchecked: count,
-    loading: count,
-  }),
-  get: object({
-    protocol,
-    ok: literal(true),
-    command: literal("get"),
-    group: object({ title: string, windowId: count }),
-    tabs: arrayOf(tab),
-  }),
-  status: object({
-    protocol,
-    ok: literal(true),
-    command: literal("status"),
-    extension: string,
-    chrome: string,
-  }),
-};
+const projectedTabSchema = v.strictObject({
+  kind: v.exactOptional(v.literal("tab")),
+  id: v.exactOptional(tabIdSchema),
+  windowId: v.exactOptional(windowIdSchema),
+  groupId: v.exactOptional(v.nullable(groupIdSchema)),
+  index: v.exactOptional(countSchema),
+  url: v.exactOptional(v.string()),
+  pendingUrl: v.exactOptional(v.nullable(v.string())),
+  title: v.exactOptional(v.string()),
+  active: v.exactOptional(v.boolean()),
+  pinned: v.exactOptional(v.boolean()),
+  discarded: v.exactOptional(v.boolean()),
+  frozen: v.exactOptional(v.boolean()),
+  autoDiscardable: v.exactOptional(v.boolean()),
+  audible: v.exactOptional(v.boolean()),
+  muted: v.exactOptional(v.boolean()),
+  status: v.exactOptional(v.picklist(TAB_STATUSES)),
+  lastAccessed: v.exactOptional(v.nullable(finiteNumberSchema)),
+  form: v.exactOptional(v.picklist(FORM_STATES)),
+});
 
-const command = oneOf(COMMANDS);
+const projectedGroupSchema = v.strictObject({
+  kind: v.exactOptional(v.literal("group")),
+  id: v.exactOptional(groupIdSchema),
+  windowId: v.exactOptional(windowIdSchema),
+  title: v.exactOptional(v.string()),
+  color: v.exactOptional(v.picklist(COLORS)),
+  collapsed: v.exactOptional(v.boolean()),
+  tabCount: v.exactOptional(countSchema),
+  tabs: v.exactOptional(v.array(projectedTabSchema)),
+});
+
+const projectedItemSchema = v.union([projectedGroupSchema, projectedTabSchema]);
+
+const projectedWindowSchema = v.strictObject({
+  kind: v.exactOptional(v.literal("window")),
+  id: v.exactOptional(windowIdSchema),
+  focused: v.exactOptional(v.boolean()),
+  activeTabId: v.exactOptional(v.nullable(tabIdSchema)),
+  groupCount: v.exactOptional(countSchema),
+  tabCount: v.exactOptional(countSchema),
+  items: v.exactOptional(v.array(projectedItemSchema)),
+});
+
+const appliedOutcomeSchema = v.strictObject({
+  index: countSchema,
+  kind: v.picklist(NODE_KINDS),
+  id: v.exactOptional(countSchema),
+  ref: v.exactOptional(symbolicRefSchema),
+  newId: v.exactOptional(countSchema),
+  detail: v.exactOptional(v.string()),
+});
+
+const unchangedOutcomeSchema = v.strictObject({
+  index: countSchema,
+  kind: v.picklist(NODE_KINDS),
+  id: v.exactOptional(countSchema),
+  ref: v.exactOptional(symbolicRefSchema),
+});
+
+const skippedOutcomeSchema = v.strictObject({
+  index: countSchema,
+  kind: v.picklist(NODE_KINDS),
+  reason: v.picklist(SKIP_REASONS),
+  message: v.string(),
+  id: v.exactOptional(countSchema),
+  ref: v.exactOptional(symbolicRefSchema),
+  failedRuleIndex: v.exactOptional(countSchema),
+});
+
+const failedOutcomeSchema = v.strictObject({
+  index: countSchema,
+  kind: v.picklist(NODE_KINDS),
+  code: v.picklist(ERROR_CODES),
+  message: v.string(),
+  id: v.exactOptional(countSchema),
+  ref: v.exactOptional(symbolicRefSchema),
+});
+
+const mismatchSchema = v.strictObject({
+  scope: v.picklist(["require", "change"] as const),
+  index: countSchema,
+  reason: v.picklist(SKIP_REASONS),
+  message: v.string(),
+  kind: v.exactOptional(v.picklist(NODE_KINDS)),
+  id: v.exactOptional(countSchema),
+  failedRuleIndex: v.exactOptional(countSchema),
+});
+
+const failureSchema = v.strictObject({
+  protocol: protocolSchema,
+  ok: v.literal(false),
+  error: v.strictObject({
+    code: v.picklist(ERROR_CODES),
+    message: v.string(),
+    mismatches: v.exactOptional(v.array(mismatchSchema)),
+  }),
+});
+
+const querySuccessSchema = v.strictObject({
+  protocol: protocolSchema,
+  ok: v.literal(true),
+  command: v.literal("query"),
+  capturedAt: finiteNumberSchema,
+  extension: v.string(),
+  browser: browserInfoSchema,
+  windows: v.exactOptional(v.array(projectedWindowSchema)),
+});
+
+const applySuccessSchema = v.strictObject({
+  protocol: protocolSchema,
+  ok: v.literal(true),
+  command: v.literal("apply"),
+  dryRun: v.boolean(),
+  applied: v.array(appliedOutcomeSchema),
+  unchanged: v.array(unchangedOutcomeSchema),
+  skipped: v.array(skippedOutcomeSchema),
+  failed: v.array(failedOutcomeSchema),
+  loading: countSchema,
+});
+
+const commandSchema = v.picklist(COMMANDS);
 
 const malformed = (message: string): Failure =>
   failure("internal", `malformed response: ${message}`);
@@ -91,17 +203,20 @@ export const validateResponse = (value: unknown): Result<Response> => {
       ),
     );
   }
-  const ok = boolean(own(value, "ok"), "ok");
-  if (!ok.ok) {
-    return fail(malformed(ok.error));
+  const ok = own(value, "ok");
+  if (typeof ok !== "boolean") {
+    return fail(malformed('field "ok" must be true or false'));
   }
-  if (!ok.value) {
-    return mapError(failureShape(value, ""), malformed);
+  if (!ok) {
+    return mapError(parseWith<Failure>(failureSchema, value), malformed);
   }
-  const checkedCommand = command(own(value, "command"), "command");
-  if (!checkedCommand.ok) {
-    return fail(malformed(checkedCommand.error));
+  const cmd = parseWith(commandSchema, own(value, "command"));
+  if (!cmd.ok) {
+    return fail(
+      malformed(`field "command" must be one of ${COMMANDS.join(", ")}`),
+    );
   }
-  const shape: Check<Success> = successShapes[checkedCommand.value];
-  return mapError(shape(value, ""), malformed);
+  return cmd.value === "query"
+    ? mapError(parseWith<QuerySuccess>(querySuccessSchema, value), malformed)
+    : mapError(parseWith<ApplySuccess>(applySuccessSchema, value), malformed);
 };

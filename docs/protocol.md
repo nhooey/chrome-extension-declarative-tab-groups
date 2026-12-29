@@ -1,167 +1,193 @@
 # The declarative-tab-groups protocol
 
-A local program sets or reads a named Chrome tab group by sending JSON requests to the host over a Unix socket. The `declarative-tab-groups` command speaks this protocol for you; this document is for a program that speaks it directly. It describes protocol 1.
+A local program queries and reconciles Google Chrome or Brave windows, tab groups, and tabs by sending JSON requests to the native-messaging host over a Unix socket.
+The `declarative-tab-groups` command speaks this protocol for you; this document is for any program speaking it directly.
+It describes protocol `2`.
 
 ## Transport
 
-- **Socket:** a Unix stream socket at `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/host.sock`, in a folder only the user can enter. When `DECLARATIVE_TAB_GROUPS_SOCKET` is set, it names the socket's path instead.
-- **Framing:** UTF-8 text, one JSON object per line each way, each line ended by `\n`. An object that repeats a key counts the key's last value, as JavaScript's `JSON.parse` reads it.
-- **Order:** each request line is answered by one response line, on the same connection, in the order the requests were sent. A client may send several requests before reading the responses, and may keep the connection open for more. Requests on one group, from any clients, are carried out one at a time, in the order they arrive.
+- **Socket:** a Unix stream socket under `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/<browser>-<pid>.sock`, in a folder only the user can enter.
+  When `DECLARATIVE_TAB_GROUPS_SOCKET` is set, it names the socket's path directly.
+- **Framing:** UTF-8 text, one JSON object per line each way, each line ended by `\n`.
+- **Order:** each request line is answered by one response line, on the same connection, in the order sent.
+  The extension serializes every `query` and `apply` request (from all socket clients and the command console) through a single FIFO queue, guaranteeing read-your-writes across pipelined commands.
 - **Time:** the host answers every request within 120 seconds; a request the extension has not answered by then is answered with `internal`.
-- **Size:** a request line is at most 1,000,000 bytes, without its `\n`. That leaves room for the host's envelope under Chrome's cap of 1 MB (1,048,576 bytes) on a native message to the extension. A longer line is answered with `invalid-request`, after the responses to the requests before it, and the host then closes the connection.
+- **Size:** a request line is at most 1,000,000 bytes, without its `\n`.
+  A longer line is answered with `invalid-request`, after responses to earlier requests, and the host closes the connection.
 
 ## Versions
 
-Every request and every response has `protocol`, the version of this protocol it follows, which is `1`. A change that breaks a client raises it. Every message has exactly the fields this document lists for it.
-
-Every response carries `protocol: 1`, failures included, so a client of another version learns which one the host speaks.
+Every request and every response carries `protocol: 2`.
+A request or response with any other `protocol` fails with `unsupported-protocol`, carrying `protocol: 2` in the failure payload.
 
 ## Requests
 
-Every request is one JSON object with these fields, and the fields of its command:
+Every request is one JSON object with these fields, plus the fields of its command:
 
-| Field      | Type   | Meaning                                |
-| ---------- | ------ | -------------------------------------- |
-| `protocol` | number | `1`.                                   |
-| `command`  | string | The command: `set`, `get` or `status`. |
+| Field      | Type   | Meaning                                                                                                                                                        |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `protocol` | number | `2`.                                                                                                                                                           |
+| `command`  | string | `"query"` or `"apply"`.                                                                                                                                        |
+| `meta`     | object | Optional human provenance: `{ "caller"?: string (1–64 chars), "reason"?: string (1–256 chars) }`, neither empty after trimming nor holding control characters. |
 
-A request is checked in this order, and the first fault found is the one answered:
+Validation runs in this order: line length → JSON syntax → `protocol` → `command` → unknown fields → missing fields → field types and semantic constraints.
 
-1. A line longer than the size limit under [Transport](#transport): `invalid-request`.
-2. A line that is not one JSON object: `invalid-request`.
-3. A `protocol` missing or other than `1`, the first thing checked in any line that is one JSON object: `unsupported-protocol`.
-4. A `command` missing or not one of the commands: `invalid-request`.
-5. A field the command does not have: `invalid-request`, naming the field.
-6. A required field missing: `invalid-request`, naming the field.
-7. A field of the wrong type or value: `invalid-request`, naming the field. The commands' tables give each field's type and allowed values.
+## JsonLogic predicates
 
-### `set`
+`query.where`, `apply.require`, and `change.when` accept a single JsonLogic 1.x rule or an array of rules (implicit `AND`).
+Supported operators: `var`, `missing`, `missing_some`, `and`, `or`, `!`, `!!`, `if`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `min`, `max`, `in`, `cat`, `substr`, `all`, `some`, and `none`.
+Loose `==` and `!=` are rejected in favor of strict `===` and `!==`.
+Rules are capped at depth `32` and `512` AST nodes, and `var` traverses own properties only (`Object.hasOwn`).
 
-Makes a named tab group hold exactly the given pages.
+### `query`
 
-| Field          | Type             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `protocol`     | number           | `1`.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `command`      | string           | `"set"`.                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `group`        | string           | The group's title: not empty after trimming, and holding no control character (U+0000 to U+001F, or U+007F). It is matched exactly as given: case and whitespace count.                                                                                                                                                                                                                                                              |
-| `urls`         | array of strings | The pages the group holds, in order; it may be empty. Each URL holds no character at or below U+0020 (so no space or control character), no U+007F and no backslash; begins with `http://`, `https://` or `file://`, the scheme in any ASCII case; and parses as a URL. A `file://` URL needs the extension's "Allow access to file URLs" setting on; while it is off, the request fails with `invalid-request` and changes nothing. |
-| `color`        | string           | Optional. The group's colour: `grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan` or `orange`.                                                                                                                                                                                                                                                                                                                        |
-| `createWindow` | boolean          | Optional, `false` when absent. When the group does not exist and no Chrome window can hold it, `true` opens a window for it, not focused, instead of failing.                                                                                                                                                                                                                                                                        |
-| `statusPage`   | boolean          | Optional. `true` or `false` turns the group's status page on or off for this request. When absent, the extension's own setting decides, and that setting is on unless the user turned it off. With the status page on, the group's first tab is the extension's status page, ahead of the pages of `urls`.                                                                                                                           |
+Observes normal browser windows, tab groups, and tabs with deterministic ordering (windows by `id`, items by tab-strip `index`), applying JsonLogic filters, depth truncation, and field projection.
 
-After a successful `set`, the group holds one fresh tab per URL, in the order of `urls`, after its status page when that is on. The extension never focuses or raises a window and never makes a page of `urls` the active tab; when a `set` closes the tab that is active in its window, the group's status page becomes the active tab in its place while the status page is on, and while it is off Chrome itself picks the window's next active tab, which may be one of the new pages. A tab of the group that holds an unsubmitted form is kept open rather than closed, and the response lists it in `kept`.
+| Field        | Type    | Meaning                                                                                                                                                                                                       |
+| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `depth`      | string  | Optional: `"meta"`, `"windows"`, `"groups"`, or `"tabs"` (default `"tabs"`). `"meta"` omits `windows` and makes zero window/tab Chrome calls.                                                                 |
+| `fields`     | object  | Optional `{ window?, group?, tab? }`, each holding either `{ include: [...] }` or `{ exclude: [...] }` (mutually exclusive). Requesting `"form"` in `fields.tab.include` triggers the unsubmitted-form check. |
+| `where`      | object  | Optional `{ window?, group?, tab? }`, each a JsonLogic rule or rule list evaluated against `{ now, window, group, tab }` (`group` is `null` for ungrouped tabs).                                              |
+| `pruneEmpty` | boolean | Optional; defaults to `true` when `where` filters a deeper level and `false` otherwise. Drops windows or groups with no matching descendants.                                                                 |
 
 ```json request
 {
-  "protocol": 1,
-  "command": "set",
-  "group": "Reading",
-  "urls": ["https://example.com/", "file:///tmp/notes.html"],
-  "color": "blue",
-  "statusPage": true
+  "protocol": 2,
+  "command": "query",
+  "meta": { "caller": "tab-sweeper", "reason": "Find idle tabs over 30m" },
+  "depth": "tabs",
+  "fields": {
+    "window": { "include": ["kind", "id", "focused"] },
+    "group": { "include": ["kind", "id", "title", "color", "collapsed"] },
+    "tab": {
+      "include": [
+        "kind",
+        "id",
+        "url",
+        "title",
+        "active",
+        "discarded",
+        "lastAccessed"
+      ]
+    }
+  },
+  "where": {
+    "tab": [
+      { "===": [{ "var": "tab.discarded" }, false] },
+      {
+        ">=": [
+          { "-": [{ "var": "now" }, { "var": "tab.lastAccessed" }] },
+          1800000
+        ]
+      }
+    ]
+  },
+  "pruneEmpty": true
 }
 ```
 
 The success response:
 
-| Field            | Type                 | Meaning                                                                                 |
-| ---------------- | -------------------- | --------------------------------------------------------------------------------------- |
-| `protocol`       | number               | `1`.                                                                                    |
-| `ok`             | boolean              | `true`.                                                                                 |
-| `command`        | string               | `"set"`.                                                                                |
-| `group.title`    | string               | The group's title.                                                                      |
-| `group.windowId` | non-negative integer | The Chrome window ID of the window holding the group.                                   |
-| `group.created`  | boolean              | Whether this request created the group.                                                 |
-| `opened`         | non-negative integer | How many tabs this request opened.                                                      |
-| `closed`         | non-negative integer | How many tabs this request closed.                                                      |
-| `kept`           | array of objects     | The tabs left open because they hold an unsubmitted form, each `{ "url", "title" }`.    |
-| `unchecked`      | non-negative integer | How many tabs were closed without the unsubmitted-form check being able to run on them. |
-| `loading`        | non-negative integer | How many of the opened tabs were still loading when the response was sent.              |
-
-`opened` and `closed` count the pages of `urls` and the group's other pages, never the extension's own pages: the status page, or the page shown for an empty group.
-
 ```json response
 {
-  "protocol": 1,
+  "protocol": 2,
   "ok": true,
-  "command": "set",
-  "group": { "title": "Reading", "windowId": 1754, "created": false },
-  "opened": 3,
-  "closed": 4,
-  "kept": [{ "url": "https://example.org/compose", "title": "New message" }],
-  "unchecked": 1,
-  "loading": 2
-}
-```
-
-### `get`
-
-Reads a named tab group's tabs.
-
-| Field      | Type   | Meaning                                              |
-| ---------- | ------ | ---------------------------------------------------- |
-| `protocol` | number | `1`.                                                 |
-| `command`  | string | `"get"`.                                             |
-| `group`    | string | The group's title, with the same rules as for `set`. |
-
-```json request
-{ "protocol": 1, "command": "get", "group": "Reading" }
-```
-
-The success response:
-
-| Field            | Type                 | Meaning                                                                                                                                         |
-| ---------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol`       | number               | `1`.                                                                                                                                            |
-| `ok`             | boolean              | `true`.                                                                                                                                         |
-| `command`        | string               | `"get"`.                                                                                                                                        |
-| `group.title`    | string               | The group's title.                                                                                                                              |
-| `group.windowId` | non-negative integer | The Chrome window ID of the window holding the group.                                                                                           |
-| `tabs`           | array of objects     | The group's tabs, in order, each `{ "url", "title" }`, without the extension's own page: the status page, or the page shown for an empty group. |
-
-```json response
-{
-  "protocol": 1,
-  "ok": true,
-  "command": "get",
-  "group": { "title": "Reading", "windowId": 1754 },
-  "tabs": [
-    { "url": "https://example.com/", "title": "Example Domain" },
-    { "url": "file:///tmp/notes.html", "title": "Notes" }
+  "command": "query",
+  "capturedAt": 1798551200000,
+  "extension": "0.1.0",
+  "browser": { "name": "Brave", "version": "158.0.0.0" },
+  "windows": [
+    {
+      "kind": "window",
+      "id": 1265725144,
+      "focused": false,
+      "items": [
+        {
+          "kind": "group",
+          "id": 901,
+          "title": "Reading",
+          "color": "blue",
+          "collapsed": false,
+          "tabs": [
+            {
+              "kind": "tab",
+              "id": 43,
+              "url": "https://example.com/",
+              "title": "Example Domain",
+              "active": false,
+              "discarded": false,
+              "lastAccessed": 1798540000000
+            }
+          ]
+        }
+      ]
+    }
   ]
 }
 ```
 
-### `status`
+### `apply`
 
-Reports the versions of the extension and of Chrome, which also shows that the whole path to the extension works.
+Reconciles a list of `window`, `group`, and `tab` changes against fresh observed browser state under the extension's single serialized queue.
+The extension never focuses a window or activates a tab.
 
-| Field      | Type   | Meaning     |
-| ---------- | ------ | ----------- |
-| `protocol` | number | `1`.        |
-| `command`  | string | `"status"`. |
+| Field         | Type          | Meaning                                                                                                                                                                            |
+| ------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `changes`     | array         | Ordered list of change objects (`kind`: `"window"`, `"group"`, or `"tab"`).                                                                                                        |
+| `mode`        | string        | Optional default mode: `"patch"` (default, RFC 7396 merge patch) or `"replace"` (omitted mutable fields reset to defaults).                                                        |
+| `onMismatch`  | string        | Optional default policy: `"skip"` (default) or `"abort"` (zero Chrome mutations when any upfront precondition fails).                                                              |
+| `dryRun`      | boolean       | Optional (default `false`): evaluate preconditions, form checks, and semantic diff without mutating Chrome.                                                                        |
+| `waitForLoad` | boolean       | Optional (default `false`): wait up to 30 seconds for newly opened tabs to finish loading.                                                                                         |
+| `require`     | rule or array | Optional batch-level JsonLogic preconditions evaluated against `{ now, windows, byId: { window, group, tab } }`. Any failure aborts the entire `apply` with `precondition-failed`. |
+
+Group colors use Chrome's palette: `grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan`, or `orange`.
+Tab URLs must begin with `http://`, `https://`, or `file://` (requiring Chrome's "Allow access to file URLs" setting for `file://`).
+Setting `to.discarded` accepts only `true`; `discard-tab` steps always execute last.
 
 ```json request
-{ "protocol": 1, "command": "status" }
+{
+  "protocol": 2,
+  "command": "apply",
+  "meta": { "caller": "tab-sweeper", "reason": "Discard idle tab 43" },
+  "mode": "patch",
+  "onMismatch": "abort",
+  "dryRun": false,
+  "require": [{ "===": [{ "var": "byId.group.901.title" }, "Reading"] }],
+  "changes": [
+    {
+      "kind": "tab",
+      "id": 43,
+      "when": [
+        { "===": [{ "var": "tab.active" }, false] },
+        { "===": [{ "var": "tab.discarded" }, false] },
+        {
+          ">=": [
+            { "-": [{ "var": "now" }, { "var": "tab.lastAccessed" }] },
+            1800000
+          ]
+        }
+      ],
+      "to": { "discarded": true }
+    }
+  ]
+}
 ```
 
 The success response:
 
-| Field       | Type    | Meaning                       |
-| ----------- | ------- | ----------------------------- |
-| `protocol`  | number  | `1`.                          |
-| `ok`        | boolean | `true`.                       |
-| `command`   | string  | `"status"`.                   |
-| `extension` | string  | The extension's version.      |
-| `chrome`    | string  | The version of Google Chrome. |
-
 ```json response
 {
-  "protocol": 1,
+  "protocol": 2,
   "ok": true,
-  "command": "status",
-  "extension": "0.1.0",
-  "chrome": "142.0.7444.176"
+  "command": "apply",
+  "dryRun": false,
+  "applied": [
+    { "index": 0, "kind": "tab", "id": 43, "newId": 44, "detail": "discarded" }
+  ],
+  "unchanged": [],
+  "skipped": [],
+  "failed": [],
+  "loading": 0
 }
 ```
 
@@ -169,62 +195,57 @@ The success response:
 
 Any request can be answered with a failure instead of its success response:
 
-| Field           | Type    | Meaning                                                  |
-| --------------- | ------- | -------------------------------------------------------- |
-| `protocol`      | number  | `1`.                                                     |
-| `ok`            | boolean | `false`.                                                 |
-| `error.code`    | string  | One of the error codes below; a client branches on this. |
-| `error.message` | string  | A sentence for a person, naming the faulty field if any. |
-
 ```json response
 {
-  "protocol": 1,
+  "protocol": 2,
   "ok": false,
   "error": {
-    "code": "invalid-request",
-    "message": "field \"urls[1]\" must begin with http://, https://, file://"
+    "code": "precondition-failed",
+    "message": "1 precondition failed; aborted with zero mutations",
+    "mismatches": [
+      {
+        "scope": "change",
+        "index": 0,
+        "kind": "tab",
+        "id": 43,
+        "reason": "precondition-failed",
+        "message": "when rule #2 evaluated to false",
+        "failedRuleIndex": 2
+      }
+    ]
   }
 }
 ```
 
 ### Error codes
 
-| Code                   | Meaning                                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid-request`      | The request line is too long or is not one JSON object, or a field is unknown, missing, or of the wrong type or value.                                                                    |
-| `unsupported-protocol` | The request's `protocol` is missing or is not the version the host speaks.                                                                                                                |
-| `ambiguous-browser`    | More than one live browser host matches the command's target selector, so the command cannot tell which instance is meant.                                                                |
-| `ambiguous-group`      | More than one tab group has the requested title, so the request cannot tell which one is meant.                                                                                           |
-| `no-group`             | No tab group has the requested title.                                                                                                                                                     |
-| `no-window`            | `set` would create the group, no Chrome window can hold it, and `createWindow` is not `true`.                                                                                             |
-| `busy`                 | Chrome refused to change the tab strip for longer than the tool waits, as it does while the user is dragging a tab; the request can be sent again.                                        |
-| `not-connected`        | The host has no connection to the extension, such as when Chrome is not running; the command also reports it when no host is listening on the socket, or none answers within 130 seconds. |
-| `not-google-chrome`    | The browser running the extension is not Google Chrome, which this tool requires.                                                                                                         |
-| `internal`             | The tool hit a fault it did not expect, such as a malformed message between its own parts, or the extension did not answer within 120 seconds.                                            |
+| Code                   | Meaning                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `invalid-request`      | Line exceeds size limit, is not valid JSON, or fails protocol `2` schema or JsonLogic validation.        |
+| `unsupported-protocol` | Request or response `protocol` is missing or is not `2`.                                                 |
+| `precondition-failed`  | A batch `require` rule or an `onMismatch: "abort"` change failed upfront validation; zero mutations ran. |
+| `ambiguous-browser`    | More than one live browser host matches the command's target selector.                                   |
+| `busy`                 | Chrome refused tab-strip edits during a drag past the retry window, or the service worker queue is full. |
+| `not-connected`        | No host is connected to the extension or answered before the deadline.                                   |
+| `unsupported-browser`  | The browser running the host or extension is neither Google Chrome nor Brave.                            |
+| `internal`             | Unexpected internal failure or extension timeout.                                                        |
 
 ## The native-messaging envelope
 
-This section is internal to the tool: a client of the socket never sees these messages. The host and the extension exchange them over Chrome's native-messaging port, which carries the requests of every connected client at once.
-
-- **Hello:** the host's first message on the port says whether it serves.
-  - `{ "hello": { "protocol": 1 } }`: it serves the socket, speaking this protocol.
-  - `{ "hello": { "refused": "not-google-chrome" } }`: the browser that started it is not Google Chrome.
-  - `{ "hello": { "refused": "socket-in-use" } }`: another host already serves the socket.
-- **Host to extension:** `{ "id", "request" }`, a client's request with an `id`, a non-empty string the host chooses, unique among the requests still unanswered.
-- **Extension to host:** `{ "id", "response" }`, the response to the request with the same `id`.
+The host and extension exchange length-prefixed native messages over Chrome's native-messaging port:
 
 ```json host-message
-{ "hello": { "protocol": 1 } }
+{ "hello": { "protocol": 2 } }
 ```
 
 ```json host-message
-{ "hello": { "refused": "socket-in-use" } }
+{ "hello": { "refused": "unsupported-browser" } }
 ```
 
 ```json host-message
 {
   "id": "7",
-  "request": { "protocol": 1, "command": "get", "group": "Reading" }
+  "request": { "protocol": 2, "command": "query", "depth": "meta" }
 }
 ```
 
@@ -232,12 +253,12 @@ This section is internal to the tool: a client of the socket never sees these me
 {
   "id": "7",
   "response": {
-    "protocol": 1,
-    "ok": false,
-    "error": {
-      "code": "no-group",
-      "message": "no tab group is titled \"Reading\""
-    }
+    "protocol": 2,
+    "ok": true,
+    "command": "query",
+    "capturedAt": 1798551200000,
+    "extension": "0.1.0",
+    "browser": { "name": "Google Chrome", "version": "158.0.8127.108" }
   }
 }
 ```

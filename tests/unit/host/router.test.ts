@@ -45,16 +45,16 @@ const answer = (id: string, response: Response): RouterEvent => ({
   text: JSON.stringify({ id, response }),
 });
 
-const status = '{"protocol":1,"command":"status"}\n';
-const get = (group: string) =>
-  `${JSON.stringify({ protocol: 1, command: "get", group })}\n`;
+const queryMeta = '{"protocol":2,"command":"query","depth":"meta"}\n';
+const queryTabs = '{"protocol":2,"command":"query","depth":"tabs"}\n';
 
-const statusResponse = (chrome: string): Response => ({
-  protocol: 1,
+const metaResponse = (version: string): Response => ({
+  protocol: 2,
   ok: true,
-  command: "status",
-  extension: "0.1.0",
-  chrome,
+  command: "query",
+  capturedAt: 1000,
+  extension: "0.2.0",
+  browser: { name: "Google Chrome", version },
 });
 
 const writes = (effects: readonly RouterEffect[], client: number) =>
@@ -74,11 +74,14 @@ const kinds = (effects: readonly RouterEffect[]) =>
 
 describe("the router: requests", () => {
   it("sends a valid request to the port with a fresh id, and starts its timer", () => {
-    const { effects } = run([connect(1), data(1, status)]);
+    const { effects } = run([connect(1), data(1, queryMeta)]);
     assert.deepEqual(effects, [
       {
         kind: "write-frame",
-        message: { id: "1", request: { protocol: 1, command: "status" } },
+        message: {
+          id: "1",
+          request: { protocol: 2, command: "query", depth: "meta" },
+        },
       },
       { kind: "start-timer", id: "1" },
     ]);
@@ -88,8 +91,8 @@ describe("the router: requests", () => {
     const { effects } = run([
       connect(1),
       connect(2),
-      data(1, status + status),
-      data(2, status),
+      data(1, queryMeta + queryMeta),
+      data(2, queryMeta),
     ]);
     assert.deepEqual(
       frames(effects).map((frame) => frame.id),
@@ -111,11 +114,11 @@ describe("the router: requests", () => {
   });
 
   it("relays the extension's response to the client that asked", () => {
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     const { effects } = run([
       connect(1),
       connect(2),
-      data(2, status),
+      data(2, queryMeta),
       answer("1", response),
     ]);
     assert.deepEqual(effects.slice(2), [
@@ -125,9 +128,9 @@ describe("the router: requests", () => {
   });
 
   it("delivers responses in request order when the extension answers out of order", () => {
-    const first = statusResponse("first");
-    const second = statusResponse("second");
-    const sent = run([connect(1), data(1, status + get("Reading"))]);
+    const first = metaResponse("first");
+    const second = metaResponse("second");
+    const sent = run([connect(1), data(1, queryMeta + queryTabs)]);
     const early = run([answer("2", second)], sent.state);
     assert.deepEqual(
       writes(early.effects, 1),
@@ -139,10 +142,10 @@ describe("the router: requests", () => {
   });
 
   it("keeps an invalid line's answer in its place behind a pending request", () => {
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     const { effects } = run([
       connect(1),
-      data(1, `${status}nope\n`),
+      data(1, `${queryMeta}nope\n`),
       answer("1", response),
     ]);
     assert.deepEqual(writes(effects, 1), [
@@ -158,7 +161,7 @@ describe("the router: bounds and ends", () => {
       connect(1),
       data(1, "x".repeat(MAX_REQUEST_LINE_BYTES)),
       data(1, "x"),
-      data(1, status),
+      data(1, queryMeta),
     ]);
     assert.deepEqual(effects, [
       {
@@ -177,10 +180,10 @@ describe("the router: bounds and ends", () => {
   });
 
   it("answers the requests before an overflow first, then closes", () => {
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     const { effects } = run([
       connect(1),
-      data(1, status + "x".repeat(MAX_REQUEST_LINE_BYTES + 1)),
+      data(1, queryMeta + "x".repeat(MAX_REQUEST_LINE_BYTES + 1)),
       answer("1", response),
     ]);
     assert.deepEqual(kinds(effects), [
@@ -194,10 +197,10 @@ describe("the router: bounds and ends", () => {
   });
 
   it("takes a last line without its newline when the client ends, then closes once answered", () => {
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     const sent = run([
       connect(1),
-      data(1, status.trimEnd()),
+      data(1, queryMeta.trimEnd()),
       { kind: "client-ended", client: 1 },
     ]);
     assert.deepEqual(kinds(sent.effects), ["write-frame", "start-timer"]);
@@ -211,9 +214,9 @@ describe("the router: bounds and ends", () => {
   it("drops a closed client's pending responses", () => {
     const { state, effects } = run([
       connect(1),
-      data(1, status),
+      data(1, queryMeta),
       { kind: "client-closed", client: 1 },
-      answer("1", statusResponse("142.0")),
+      answer("1", metaResponse("158.0")),
     ]);
     assert.deepEqual(kinds(effects), [
       "write-frame",
@@ -226,10 +229,10 @@ describe("the router: bounds and ends", () => {
 
   it("answers internal a request the extension leaves unanswered for 120 seconds", () => {
     assert.equal(REQUEST_TIMEOUT_MS, 120_000);
-    const late = statusResponse("late");
+    const late = metaResponse("late");
     const { effects } = run([
       connect(1),
-      data(1, status),
+      data(1, queryMeta),
       { kind: "timeout", id: "1", afterMs: REQUEST_TIMEOUT_MS },
       answer("1", late),
     ]);
@@ -245,7 +248,7 @@ describe("the router: bounds and ends", () => {
       writes(
         run([
           connect(1),
-          data(1, status),
+          data(1, queryMeta),
           { kind: "timeout", id: "1", afterMs },
         ]).effects,
         1,
@@ -263,10 +266,10 @@ describe("the router: bounds and ends", () => {
   });
 
   it("ignores a timeout for a request already answered", () => {
-    const response = statusResponse("142.0");
+    const response = metaResponse("158.0");
     const { effects } = run([
       connect(1),
-      data(1, status),
+      data(1, queryMeta),
       answer("1", response),
       { kind: "timeout", id: "1", afterMs: REQUEST_TIMEOUT_MS },
     ]);
@@ -276,7 +279,7 @@ describe("the router: bounds and ends", () => {
 
 describe("the router: the extension's messages", () => {
   it("reports a message that is not JSON and changes nothing", () => {
-    const sent = run([connect(1), data(1, status)]);
+    const sent = run([connect(1), data(1, queryMeta)]);
     const next = route(sent.state, { kind: "extension-message", text: "{" });
     assert.deepEqual(next, {
       state: sent.state,
@@ -287,7 +290,7 @@ describe("the router: the extension's messages", () => {
   });
 
   it("reports a message without a usable id and changes nothing", () => {
-    const sent = run([connect(1), data(1, status)]);
+    const sent = run([connect(1), data(1, queryMeta)]);
     const next = route(sent.state, {
       kind: "extension-message",
       text: '{"response":{}}',
@@ -299,10 +302,10 @@ describe("the router: the extension's messages", () => {
   it("reports a malformed response to a pending request and answers its client with the fault", () => {
     const { effects } = run([
       connect(1),
-      data(1, status),
+      data(1, queryMeta),
       {
         kind: "extension-message",
-        text: '{"id":"1","response":{"protocol":1}}',
+        text: '{"id":"1","response":{"protocol":2}}',
       },
     ]);
     assert.deepEqual(kinds(effects).slice(2), [
@@ -322,8 +325,8 @@ describe("the router: the port closing", () => {
     const { state, effects } = run([
       connect(1),
       connect(2),
-      data(1, status + status),
-      data(2, status),
+      data(1, queryMeta + queryMeta),
+      data(2, queryMeta),
       { kind: "port-closed" },
     ]);
     const notConnected = encode(
@@ -340,7 +343,7 @@ describe("the router: the port closing", () => {
       "stop",
     ]);
     assert.equal(state.stopped, true);
-    assert.deepEqual(route(state, data(1, status)), { state, effects: [] });
+    assert.deepEqual(route(state, data(1, queryMeta)), { state, effects: [] });
   });
 
   it("stops at once with no clients", () => {

@@ -1,34 +1,15 @@
 // An in-memory Chrome for `narrowTabStrip` to narrow: windows, tab groups
-// and tabs, with a virtual clock. It records every call with the arguments
-// Chrome would receive, and behaves like Chrome where the extension
-// depends on it:
-//
-// - ids are assigned on creation, and a tab opens loading, then completes
-//   when its load time has passed on the clock;
-// - a tab created between two tabs of one group joins that group, and a
-//   tab added to a group goes to its end unless it is next to it already;
-// - a group whose last tab closes or leaves is deleted, and a collapsed
-//   group expands when a tab joins it;
-// - `tabs.remove` is not atomic: it closes the tabs that exist, then
-//   refuses the call when one of them did not;
-// - a window has one active tab: activating a tab deactivates the rest,
-//   and when the active tab closes its right-hand neighbour, else its
-//   left-hand one, becomes active;
-// - while "dragging", every change to the tab strip is refused with
-//   Chrome's message.
-//
-// The clock's time passes only while every task is waiting on it: a
-// sleep resolves once no other work is left, earliest first, so a Chrome
-// call that answers at once always beats a timeout racing it.
-//
-// Beside it, fake storage areas for the settings and the progress.
+// and tabs, with a virtual clock. Records every call with the arguments
+// Chrome would receive, and models Chrome's tab/group/discard behavior.
 
 import type { Color } from "../../src/protocol/index.ts";
 import type { Services } from "../../src/extension/commands.ts";
-import type { Progress } from "../../src/extension/progress.ts";
-import type { ProgressStorage } from "../../src/extension/progress-store.ts";
 import type { FrameResult } from "../../src/extension/form-check.ts";
-import { EXTENSION_ID } from "../../src/extension/identity.ts";
+import {
+  HISTORY_STORAGE_KEY,
+  type HistoryEntry,
+} from "../../src/extension/history.ts";
+import type { HistoryStorage } from "../../src/extension/service-worker.ts";
 import {
   type ChromeGroup,
   type ChromeTab,
@@ -44,16 +25,18 @@ export type FakeTab = {
   readonly groupId: number;
   readonly url: string;
   readonly title: string;
+  readonly active: boolean;
+  readonly pinned: boolean;
   readonly discarded: boolean;
   readonly frozen: boolean;
+  readonly autoDiscardable: boolean;
+  readonly audible: boolean;
+  readonly muted: boolean;
   readonly unloaded: boolean;
-  readonly active: boolean;
+  readonly lastAccessed: number;
   /** When the tab finishes loading, on the clock. */
   readonly loadsAt: number;
-  /**
-   * What the form check's frames answer; "refused" when Chrome refuses to
-   * run it, "hang" when it never answers.
-   */
+  /** What the form check's frames answer; "refused" or "hang". */
   readonly frames: readonly FrameResult[] | "refused" | "hang";
 };
 
@@ -91,19 +74,23 @@ export const DRAG_MESSAGE =
   "Tabs cannot be edited right now (user may be dragging a tab).";
 
 export type FakeOptions = {
+  /** Initial virtual clock value; 0 when absent. */
+  readonly startNow?: number;
   /** How long a URL takes to load; 0 when absent. */
   readonly loadMs?: (url: string) => number;
   /** Until when, on the clock, every change is refused as during a drag. */
   readonly dragUntil?: number;
   /** How many changes are refused as during a drag before they succeed. */
   readonly dragRefusals?: number;
-  /** Whether the user allows the extension file URLs; false, Chrome's default, when absent. */
+  /** Whether the user allows the extension file URLs; false when absent. */
   readonly fileAccess?: boolean;
-  /** Whether this call never answers, by its operation, such as "tabGroups.query". */
+  /** Whether `tabs.discard` assigns a fresh replacement `tab.id`, as Chromium can. */
+  readonly replaceIdOnDiscard?: boolean;
+  /** Whether this call never answers, by its operation. */
   readonly hang?: (operation: string) => boolean;
-  /** How long, on the clock, this call waits before it acts and answers, by its operation; 0 when absent. */
+  /** How long, on the clock, this call waits before acting. */
   readonly stall?: (operation: string) => number;
-  /** Changes the world just before each call, as another program or the user might. */
+  /** Changes the world just before each call, simulating concurrent drift. */
   readonly before?: (operation: string, w: World) => World;
 };
 
@@ -114,7 +101,6 @@ export type Fake = {
   readonly world: () => World;
 };
 
-/** A world to start from: windows of tabs and groups, with ids given. */
 export const world = (fields: Partial<World> = {}): World => ({
   windows: [],
   tabs: [],
@@ -134,10 +120,15 @@ export const tab = (
   groupId: -1,
   url: `https://example.com/${id}`,
   title: `Page ${id}`,
+  active: false,
+  pinned: false,
   discarded: false,
   frozen: false,
+  autoDiscardable: true,
+  audible: false,
+  muted: false,
   unloaded: false,
-  active: false,
+  lastAccessed: 0,
   loadsAt: 0,
   frames: [{ result: false }],
   ...fields,
@@ -188,7 +179,6 @@ const insert = (
   return [...ids.slice(0, at), id, ...ids.slice(at)];
 };
 
-/** Chrome deletes a group with no tab. */
 const pruneGroups = (w: World): World => ({
   ...w,
   groups: w.groups.filter((group) =>
@@ -196,10 +186,6 @@ const pruneGroups = (w: World): World => ({
   ),
 });
 
-/**
- * After tabs close, each window whose active tab closed makes the nearest
- * surviving tab to its right active, else the nearest to its left.
- */
 const activateSuccessors = (before: World, after: World): World => {
   const successors = before.windows.flatMap((window) => {
     const strip = window.tabIds;
@@ -221,7 +207,6 @@ const activateSuccessors = (before: World, after: World): World => {
   };
 };
 
-/** The group of both neighbours of the tab at `index`, if they share one. */
 const enclosingGroup = (w: World, strip: readonly number[], index: number) => {
   const left = strip[index - 1];
   const right = strip[index + 1];
@@ -241,7 +226,7 @@ const joinGroup = (w: World, tabId: number, groupId: number): World => {
     return w;
   }
   if (moving.windowId !== group.windowId) {
-    return fail("The fake moves no tab between windows.");
+    return fail("The fake moves no tab between windows in tabs.group.");
   }
   const strip = windowOf(w, group.windowId).tabIds;
   const members = strip.filter((id) => tabOf(w, id).groupId === groupId);
@@ -272,7 +257,7 @@ type Timer = {
 
 export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
   let state = start;
-  let now = 0;
+  let now = options.startNow ?? 0;
   let refusals = options.dragRefusals ?? 0;
   let timers: readonly Timer[] = [];
   let ticking = false;
@@ -280,7 +265,6 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
   const log: Call[] = [];
   const loadMs = options.loadMs ?? (() => 0);
 
-  /** Lets the earliest timer fire once every other task has settled. */
   const schedule = (): void => {
     if (!ticking && timers.length > 0) {
       ticking = true;
@@ -328,10 +312,6 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
     }
   };
 
-  /**
-   * Records the call, lets `before` change the world, then answers, never
-   * when the operation hangs, or after its stall when it stalls.
-   */
   const answer = <T>(
     operation: string,
     args: readonly unknown[],
@@ -346,7 +326,6 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
     return stall > 0 ? clock.sleep(stall).then(() => settle(f)) : settle(f);
   };
 
-  /** A change to the tab strip, unless a drag refuses it. */
   const change = <T>(
     operation: string,
     args: readonly unknown[],
@@ -374,12 +353,19 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
       : now >= each.loadsAt
         ? "complete"
         : "loading",
+    active: each.active,
+    pinned: each.pinned,
     discarded: each.discarded,
     frozen: each.frozen,
+    autoDiscardable: each.autoDiscardable,
+    audible: each.audible,
+    mutedInfo: { muted: each.muted },
+    lastAccessed: each.lastAccessed,
   });
 
   const windowView = (w: World, each: FakeWindow): ChromeWindow => ({
     id: each.id,
+    focused: each.focused,
     tabs: each.tabIds.map((id) => view(w, tabOf(w, id))),
   });
 
@@ -388,11 +374,14 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
     windowId: number,
     url: string,
     active: boolean,
+    pinned = false,
   ): FakeTab => ({
     ...tab(w.nextId, windowId),
     url,
     title: url,
     active,
+    pinned,
+    lastAccessed: now,
     loadsAt: now + loadMs(url),
   });
 
@@ -401,35 +390,28 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
       activateSuccessors(w, {
         ...w,
         tabs: w.tabs.filter((each) => !tabIds.includes(each.id)),
-        windows: w.windows.map((each) => ({
-          ...each,
-          tabIds: each.tabIds.filter((id) => !tabIds.includes(id)),
-        })),
+        windows: w.windows
+          .map((each) => ({
+            ...each,
+            tabIds: each.tabIds.filter((id) => !tabIds.includes(id)),
+          }))
+          .filter((each) => each.tabIds.length > 0),
       }),
     );
 
   const tabStrip: ChromeTabStrip = {
     tabs: {
-      query: (query) =>
-        answer("tabs.query", [query], () =>
-          state.tabs
-            .filter((each) =>
-              "groupId" in query
-                ? each.groupId === query.groupId
-                : each.windowId === query.windowId && each.active,
-            )
-            .map((each) => view(state, each)),
-        ),
       get: (tabId) =>
         answer("tabs.get", [tabId], () => view(state, tabOf(state, tabId))),
       create: (properties) =>
-        answer("tabs.create", [properties], () => {
-          const strip = windowOf(state, properties.windowId).tabIds;
+        change("tabs.create", [properties], (w) => {
+          const strip = windowOf(w, properties.windowId).tabIds;
           const created = newTab(
-            state,
+            w,
             properties.windowId,
             properties.url,
             properties.active,
+            properties.pinned ?? false,
           );
           const placed = insert(
             strip,
@@ -438,9 +420,9 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
           );
           const added = withStrip(
             {
-              ...state,
-              tabs: [...state.tabs, created],
-              nextId: state.nextId + 1,
+              ...w,
+              tabs: [...w.tabs, created],
+              nextId: w.nextId + 1,
             },
             properties.windowId,
             placed,
@@ -450,21 +432,80 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
             placed,
             placed.indexOf(created.id),
           );
-          state = withTab(added, { ...created, groupId });
-          return view(state, tabOf(state, created.id));
+          const finalWorld = withTab(added, { ...created, groupId });
+          return [finalWorld, view(finalWorld, tabOf(finalWorld, created.id))];
+        }),
+      update: (tabId, properties) =>
+        change("tabs.update", [tabId, properties], (w) => {
+          const current = tabOf(w, tabId);
+          const updated: FakeTab = {
+            ...current,
+            ...(properties.url === undefined ? {} : { url: properties.url }),
+            ...(properties.pinned === undefined
+              ? {}
+              : { pinned: properties.pinned }),
+            ...(properties.autoDiscardable === undefined
+              ? {}
+              : { autoDiscardable: properties.autoDiscardable }),
+            ...(properties.muted === undefined
+              ? {}
+              : { muted: properties.muted }),
+          };
+          const next = withTab(w, updated);
+          return [next, view(next, updated)];
+        }),
+      move: (tabId, properties) =>
+        change("tabs.move", [tabId, properties], (w) => {
+          const moving = tabOf(w, tabId);
+          const targetWindowId = properties.windowId ?? moving.windowId;
+          const sourceWithout = withStrip(
+            w,
+            moving.windowId,
+            windowOf(w, moving.windowId).tabIds.filter((id) => id !== tabId),
+          );
+          const targetStrip = windowOf(sourceWithout, targetWindowId).tabIds;
+          const placed = insert(targetStrip, properties.index, tabId);
+          const moved = withStrip(sourceWithout, targetWindowId, placed);
+          const idx = placed.indexOf(tabId);
+          const enclosing = enclosingGroup(moved, placed, idx);
+          const neighbours = [placed[idx - 1], placed[idx + 1]].flatMap((id) =>
+            id === undefined ? [] : [tabOf(moved, id).groupId],
+          );
+          const groupId =
+            targetWindowId !== moving.windowId
+              ? enclosing
+              : enclosing !== -1
+                ? enclosing
+                : neighbours.includes(moving.groupId)
+                  ? moving.groupId
+                  : -1;
+          return [
+            pruneGroups(
+              withTab(moved, {
+                ...moving,
+                windowId: targetWindowId,
+                groupId,
+              }),
+            ),
+            null,
+          ];
         }),
       group: (options) =>
         change("tabs.group", [options], (w) => {
+          const ids = Array.isArray(options.tabIds)
+            ? options.tabIds
+            : [options.tabIds];
           if ("groupId" in options) {
-            return [
-              joinGroup(w, options.tabIds, options.groupId),
-              options.groupId,
-            ];
+            const next = ids.reduce(
+              (acc, id) => joinGroup(acc, id, options.groupId),
+              w,
+            );
+            return [next, options.groupId];
           }
-          const grouped = tabOf(w, options.tabIds);
           const windowId = options.createProperties.windowId;
-          if (grouped.windowId !== windowId) {
-            return fail("The fake moves no tab between windows.");
+          const first = tabOf(w, ids[0]!);
+          if (first.windowId !== windowId) {
+            return fail("The fake moves no tab between windows in tabs.group.");
           }
           const group: FakeGroup = {
             id: w.nextId,
@@ -473,36 +514,60 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
             color: "grey",
             collapsed: false,
           };
-          return [
-            pruneGroups(
-              withTab(
-                { ...w, groups: [...w.groups, group], nextId: w.nextId + 1 },
-                { ...grouped, groupId: group.id },
-              ),
+          const created = pruneGroups(
+            withTab(
+              { ...w, groups: [...w.groups, group], nextId: w.nextId + 1 },
+              { ...first, groupId: group.id },
             ),
-            group.id,
-          ];
+          );
+          const next = ids
+            .slice(1)
+            .reduce((acc, id) => joinGroup(acc, id, group.id), created);
+          return [next, group.id];
         }),
-      move: (tabId, properties) =>
-        change("tabs.move", [tabId, properties], (w) => {
-          const moving = tabOf(w, tabId);
-          const strip = windowOf(w, moving.windowId).tabIds.filter(
-            (id) => id !== tabId,
+      ungroup: (tabIds) =>
+        change("tabs.ungroup", [tabIds], (w) => {
+          const next = tabIds.reduce((acc, id) => {
+            const current = tabOf(acc, id);
+            return withTab(acc, { ...current, groupId: -1 });
+          }, w);
+          return [pruneGroups(next), undefined];
+        }),
+      discard: (tabId) =>
+        change("tabs.discard", [tabId], (w) => {
+          const current = tabOf(w, tabId);
+          if (current.active) {
+            return fail(`Cannot discard active tab: ${tabId}.`);
+          }
+          const replacementId =
+            options.replaceIdOnDiscard === true ? w.nextId : tabId;
+          const discardedTab: FakeTab = {
+            ...current,
+            id: replacementId,
+            discarded: true,
+            unloaded: true,
+          };
+          const nextTabs = w.tabs.map((each) =>
+            each.id === tabId ? discardedTab : each,
           );
-          const placed = insert(strip, properties.index, tabId);
-          const moved = withStrip(w, moving.windowId, placed);
-          const index = placed.indexOf(tabId);
-          const enclosing = enclosingGroup(moved, placed, index);
-          const neighbours = [placed[index - 1], placed[index + 1]].flatMap(
-            (id) => (id === undefined ? [] : [tabOf(moved, id).groupId]),
+          const nextWindows = w.windows.map((win) =>
+            win.id === current.windowId
+              ? {
+                  ...win,
+                  tabIds: win.tabIds.map((id) =>
+                    id === tabId ? replacementId : id,
+                  ),
+                }
+              : win,
           );
-          const groupId =
-            enclosing !== -1
-              ? enclosing
-              : neighbours.includes(moving.groupId)
-                ? moving.groupId
-                : -1;
-          return [pruneGroups(withTab(moved, { ...moving, groupId })), null];
+          const nextWorld: World = {
+            ...w,
+            tabs: nextTabs,
+            windows: nextWindows,
+            nextId:
+              options.replaceIdOnDiscard === true ? w.nextId + 1 : w.nextId,
+          };
+          return [nextWorld, view(nextWorld, discardedTab)];
         }),
       remove: (tabIds) =>
         change("tabs.remove", [tabIds], (w) => {
@@ -510,26 +575,10 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
             (id) => !w.tabs.some((each) => each.id === id),
           );
           if (missing !== undefined) {
-            // Not atomic: the tabs that exist close before the refusal.
             state = removeTabs(w, tabIds);
             return fail(`No tab with id: ${missing}.`);
           }
           return [removeTabs(w, tabIds), undefined];
-        }),
-      update: (tabId, properties) =>
-        change("tabs.update", [tabId, properties], (w) => {
-          const activated = tabOf(w, tabId);
-          return [
-            {
-              ...w,
-              tabs: w.tabs.map((each) =>
-                each.windowId === activated.windowId
-                  ? { ...each, active: each.id === tabId }
-                  : each,
-              ),
-            },
-            view(w, activated),
-          ];
         }),
     },
     tabGroups: {
@@ -546,16 +595,14 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
         }),
     },
     windows: {
-      getAll: (options) =>
-        answer("windows.getAll", [options], () =>
+      getAll: (opts) =>
+        answer("windows.getAll", [opts], () =>
           state.windows
-            .filter((each) =>
-              options.windowTypes.includes(each.type as "normal"),
-            )
+            .filter((each) => opts.windowTypes.includes(each.type as "normal"))
             .map((each) => windowView(state, each)),
         ),
-      getLastFocused: (options) =>
-        answer("windows.getLastFocused", [options], () => {
+      getLastFocused: (opts) =>
+        answer("windows.getLastFocused", [opts], () => {
           const last = state.windows.find(
             (each) => each.id === state.lastFocused && each.type === "normal",
           );
@@ -572,7 +619,7 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
             data.url,
             true,
           );
-          const window: FakeWindow = {
+          const win: FakeWindow = {
             id: windowId,
             type: data.type,
             focused: data.focused,
@@ -580,12 +627,12 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
           };
           state = {
             ...state,
-            windows: [...state.windows, window],
+            windows: [...state.windows, win],
             tabs: [...state.tabs, created],
             lastFocused: data.focused ? windowId : state.lastFocused,
             nextId: windowId + 2,
           };
-          return windowView(state, window);
+          return windowView(state, win);
         }),
     },
     scripting: {
@@ -622,107 +669,45 @@ export const fakeChrome = (start: World, options: FakeOptions = {}): Fake => {
   };
 };
 
-/** The empty page's URL, as `chrome.runtime.getURL` gives it. */
-export const EMPTY_PAGE = `chrome-extension://${EXTENSION_ID}/empty.html`;
-
-/** The status page's URL, as `chrome.runtime.getURL` gives it. */
-export const STATUS_PAGE = `chrome-extension://${EXTENSION_ID}/status.html`;
-
-/** An in-memory `chrome.storage.session`, recording every write. */
-export type FakeSession = {
-  readonly storage: ProgressStorage;
-  readonly writes: () => readonly {
-    readonly key: string;
-    readonly value: Progress;
-  }[];
+export type FakeHistory = {
+  readonly storage: HistoryStorage;
+  readonly entries: () => readonly HistoryEntry[];
 };
 
-export type SessionOptions = {
-  /** What the storage holds at the start, as a stopped worker left it. */
-  readonly items?: { readonly [key: string]: unknown };
-  /** Which calls reject, or never answer; none when absent. */
-  readonly reject?: "get" | "set" | "both";
-  readonly hang?: "get" | "set" | "both";
-  /** How many microtask turns a read of every item takes; 0 when absent. */
-  readonly slowReadAll?: number;
-};
-
-/** Resolves after `turns` microtask turns, before any timer or I/O. */
-const later = (turns: number): Promise<void> =>
-  turns <= 0
-    ? Promise.resolve()
-    : Promise.resolve().then(() => later(turns - 1));
-
-export const fakeSession = (options: SessionOptions = {}): FakeSession => {
-  const items = new Map<string, unknown>(Object.entries(options.items ?? {}));
-  const writes: { readonly key: string; readonly value: Progress }[] = [];
-  const fault = (call: "get" | "set"): Promise<never> | null =>
-    options.hang === call || options.hang === "both"
-      ? new Promise(() => undefined)
-      : options.reject === call || options.reject === "both"
-        ? Promise.reject(new Error(`the session storage refused a ${call}`))
-        : null;
+export const fakeHistoryStorage = (
+  initial: readonly HistoryEntry[] = [],
+  options: { readonly reject?: boolean } = {},
+): FakeHistory => {
+  let items: readonly HistoryEntry[] = initial;
   return {
     storage: {
       get: (key) =>
-        fault("get") ??
-        (key === null
-          ? later(options.slowReadAll ?? 0).then(() =>
-              Object.fromEntries(items),
-            )
-          : Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {})),
+        options.reject === true
+          ? Promise.reject(new Error("storage get refused"))
+          : Promise.resolve(
+              key === HISTORY_STORAGE_KEY
+                ? { [HISTORY_STORAGE_KEY]: items }
+                : {},
+            ),
       set: (written) =>
-        fault("set") ??
-        (() => {
-          Object.entries(written).forEach(([key, value]) => {
-            items.set(key, value);
-            writes.push({ key, value });
-          });
-          return Promise.resolve();
-        })(),
+        options.reject === true
+          ? Promise.reject(new Error("storage set refused"))
+          : (() => {
+              items = written[HISTORY_STORAGE_KEY];
+              return Promise.resolve();
+            })(),
     },
-    writes: () => [...writes],
+    entries: () => items,
   };
 };
 
-/** Lets every write a report has started land, as reports never wait on them. */
-export const settled = (): Promise<void> =>
-  new Promise((resolve) => setImmediate(resolve));
-
-export type ServiceOptions = {
-  /** The stored setting; absent when the user never changed it. */
-  readonly statusPage?: boolean;
-  readonly session?: FakeSession;
-};
-
-/** The commands' services over the fake, reached through `narrowTabStrip` as the worker reaches Chrome. */
-export const servicesOf = (
-  fake: Fake,
-  options: ServiceOptions = {},
-): Services => ({
+/** Services over the fake, reached strictly through `narrowTabStrip`. */
+export const servicesOf = (fake: Fake): Services => ({
   tabStrip: narrowTabStrip(fake.tabStrip),
   clock: fake.clock,
-  pages: { empty: EMPTY_PAGE, status: STATUS_PAGE },
-  versions: () => Promise.resolve({ extension: "0.1.0", chrome: "142.0.1.2" }),
-  settings: {
-    get: (defaults) =>
-      Promise.resolve(
-        options.statusPage === undefined
-          ? defaults
-          : { ...defaults, statusPage: options.statusPage },
-      ),
-    set: () => Promise.reject(new Error("the commands never write a setting")),
-  },
-  progress: (options.session ?? fakeSession()).storage,
+  versions: () =>
+    Promise.resolve({
+      extension: "0.2.0",
+      browser: { name: "Google Chrome", version: "158.0.0.0" },
+    }),
 });
-
-/** The tabs of the group titled `title`, in tab-strip order. */
-export const groupTabs = (w: World, title: string): readonly FakeTab[] => {
-  const group = w.groups.find((each) => each.title === title);
-  if (group === undefined) {
-    return [];
-  }
-  return windowOf(w, group.windowId)
-    .tabIds.map((id) => tabOf(w, id))
-    .filter((each) => each.groupId === group.id);
-};

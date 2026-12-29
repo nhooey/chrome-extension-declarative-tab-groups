@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - service-worker-history-and-cleanup
 touches:
@@ -11,8 +11,9 @@ touches:
   - src/console/editor.tsx
   - src/console/feed.tsx
   - src/console/model.ts
+  - src/console/console.css
+  - src/console/css.d.ts
   - public/console.html
-  - public/console.css
   - scripts/build.ts
   - tests/unit/extension/build.test.ts
   - tests/unit/extension/never-focus.test.ts
@@ -27,10 +28,10 @@ observed-commit: 80d95ee
 
 ## Desired state
 
-- `package.json` (`devDependencies`) and `package-lock.json` pin `preact` and CodeMirror 6 JSON packages (`@codemirror/state`, `@codemirror/view`, `@codemirror/lang-json`, `@codemirror/lint`, `@codemirror/language`, `@codemirror/commands`), and `scripts/build.ts` bundles `service-worker.js` (zero UI deps) and `console.js` (Preact JSX + CodeMirror 6) plus copies `manifest.json`, `console.html`, and `console.css`.
+- `package.json` (`devDependencies`) and `package-lock.json` pin `preact`, `bulma`, `codemirror` (`basicSetup`), `@codemirror/lang-json`, `@codemirror/lint`, `@codemirror/theme-one-dark`, `pretty-ms`, and `shell-quote`, and `scripts/build.ts` bundles `service-worker.js` (zero UI deps), `console.js`, and `console.css` (Bulma v1 + minimal CodeMirror height override) plus copies `manifest.json` and `console.html`.
 - `src/console/tsconfig.json` type-checks `src/console/` with `jsx: "react-jsx"` and `jsxImportSource: "preact"`, and `package.json`'s `typecheck` script includes `tsc -p src/console/tsconfig.json`.
-- `console.html` subscribes to `chrome.storage.local` (`history` key) via `chrome.storage.onChanged`, renders live entries with plain-English summaries, caller/reason badges, resolved tab titles/URLs/`before → after` diffs, collapsible raw JSON, filter tabs (`Mutations`, `Failures & Skips`, `All`, `Queries`), text search, and empty/loading/error states in light and dark appearance (`light-dark()`).
-- The CodeMirror 6 JSON editor provides syntax highlighting, bracket matching, code folding, inline JSON parse errors plus live `validateRequest` protocol `2` lint diagnostics, and `Cmd/Ctrl+Enter` execution via `chrome.runtime.sendMessage`.
+- `console.html` subscribes to `chrome.storage.local` (`history` key) via `chrome.storage.onChanged`, renders live entries with plain-English summaries, caller/reason badges, resolved tab titles/URLs/`before → after` diffs, collapsible raw JSON, filter tabs (`Mutations`, `Failures & Skips`, `All`, `Queries`), text search, and empty/loading/error states styled with Bulma v1's automatic light/dark mode (`prefers-color-scheme`).
+- The CodeMirror 6 JSON editor uses `basicSetup` with `@codemirror/theme-one-dark` matching `prefers-color-scheme: dark`, inline JSON parse errors plus live `validateRequest` protocol `2` lint diagnostics, and `Cmd/Ctrl+Enter` execution via `chrome.runtime.sendMessage`.
 
 ### Check
 

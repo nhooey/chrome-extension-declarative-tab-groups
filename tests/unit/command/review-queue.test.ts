@@ -6,6 +6,7 @@ import { parseEdn } from "../../../src/command/edn.ts";
 import {
   announcement,
   delivered,
+  extractNamedGroup,
   githubRef,
   groupItems,
   groupUrls,
@@ -49,39 +50,67 @@ const pr3 = "https://github.com/o/r/pull/3";
 const issue3 = "https://github.com/o/r/issues/3";
 const draft = "https://github.com/o/r/issues/new";
 
-const SET_OK: ExecResult = {
+const APPLY_OK: ExecResult = {
   exit: 0,
   stdout: JSON.stringify({
-    protocol: 1,
+    protocol: 2,
     ok: true,
-    command: "set",
-    group: { title: "Review", windowId: 7, created: false },
-    opened: 2,
-    closed: 1,
-    kept: [],
-    unchecked: 0,
+    command: "apply",
+    dryRun: false,
+    applied: [{ index: 0, kind: "group", id: 20, detail: "updated group" }],
+    unchanged: [],
+    skipped: [],
+    failed: [],
     loading: 0,
   }),
   stderr: "",
 };
 
 const failedJson = (code: string, message: string): string =>
-  JSON.stringify({ protocol: 1, ok: false, error: { code, message } });
+  JSON.stringify({ protocol: 2, ok: false, error: { code, message } });
 
-const NO_GROUP: ExecResult = {
-  exit: 1,
-  stdout: failedJson("no-group", 'no tab group is titled "Review"'),
+const EMPTY_QUERY: ExecResult = {
+  exit: 0,
+  stdout: JSON.stringify({
+    protocol: 2,
+    ok: true,
+    command: "query",
+    capturedAt: 1_700_000_000_000,
+    extension: "0.2.0",
+    browser: { name: "Google Chrome", version: "142.0.7444.176" },
+    windows: [],
+  }),
   stderr: "",
 };
 
-const holding = (urls: readonly string[]): ExecResult => ({
+const holding = (urls: readonly string[], groupId = 20): ExecResult => ({
   exit: 0,
   stdout: JSON.stringify({
-    protocol: 1,
+    protocol: 2,
     ok: true,
-    command: "get",
-    group: { title: "Review", windowId: 7 },
-    tabs: urls.map((url) => ({ url, title: "t" })),
+    command: "query",
+    capturedAt: 1_700_000_000_000,
+    extension: "0.2.0",
+    browser: { name: "Google Chrome", version: "142.0.7444.176" },
+    windows: [
+      {
+        kind: "window",
+        id: 7,
+        items: [
+          {
+            kind: "group",
+            id: groupId,
+            title: "Review",
+            tabs: urls.map((url, idx) => ({
+              kind: "tab",
+              id: 100 + idx,
+              url,
+              title: "t",
+            })),
+          },
+        ],
+      },
+    ],
   }),
   stderr: "",
 });
@@ -273,8 +302,55 @@ describe("review-queue group, notifications and responses", () => {
     assert.equal(delivered("review", header), false);
   });
 
+  it("extracts a named group from a protocol 2 query response", () => {
+    assert.deepEqual(extractNamedGroup({ windows: [] }, "Review"), {
+      groupId: null,
+      pages: null,
+    });
+    assert.deepEqual(
+      extractNamedGroup(
+        {
+          windows: [
+            {
+              kind: "window",
+              id: 7,
+              items: [
+                {
+                  kind: "group",
+                  id: 20,
+                  title: "Review",
+                  tabs: [{ kind: "tab", id: 100, url: pr1 }],
+                },
+              ],
+            },
+          ],
+        },
+        "Review",
+      ),
+      { groupId: 20, pages: [pr1] },
+    );
+    assert.deepEqual(
+      extractNamedGroup(
+        {
+          windows: [
+            {
+              kind: "window",
+              id: 7,
+              items: [
+                { kind: "group", id: 20, title: "Review", tabs: [] },
+                { kind: "group", id: 21, title: "Review", tabs: [] },
+              ],
+            },
+          ],
+        },
+        "Review",
+      ),
+      { failure: '2 tab groups are titled "Review"' },
+    );
+  });
+
   it("interprets declarative-tab-groups responses and formats warnings", () => {
-    const ok = interpretTabGroupResponse(SET_OK);
+    const ok = interpretTabGroupResponse(APPLY_OK);
     assert.ok("tab-group" in ok);
     assert.deepEqual(report(ok), { warnings: [], exit: 0 });
 
@@ -287,10 +363,17 @@ describe("review-queue group, notifications and responses", () => {
     assert.match(notConnected.failure, /not-connected: no host listens/);
     assert.equal(report(notConnected).exit, 1);
 
-    const keptReport = report({
+    const skippedReport = report({
       "tab-group": {
-        kept: [{ url: draft, title: "New issue" }],
-        unchecked: 1,
+        skipped: [
+          {
+            index: 0,
+            kind: "tab",
+            id: 50,
+            reason: "unsubmitted-form",
+            message: `tab 50 (${draft}) holds an unsubmitted form`,
+          },
+        ],
       },
       notification: {
         title: "Review ready",
@@ -299,11 +382,10 @@ describe("review-queue group, notifications and responses", () => {
         delivered: false,
       },
     });
-    assert.deepEqual(keptReport, {
+    assert.deepEqual(skippedReport, {
       warnings: [
         "the Review ready notification wasn't delivered",
-        `left open for its unsubmitted form: New issue ${draft}`,
-        "1 tab was closed without the unsubmitted-form check",
+        `left open for its unsubmitted form: tab 50 (${draft}) holds an unsubmitted form`,
       ],
       exit: 0,
     });
@@ -331,7 +413,7 @@ describe("review-queue edge: notify, announce, reconcile and runReviewQueue", ()
       sleepMs: async (ms) => {
         calls.push(["sleep", ms]);
       },
-      runTabGroup: async () => SET_OK,
+      runTabGroup: async () => APPLY_OK,
     };
 
     const note = announcement("Review", [pr1, pr2]);
@@ -386,8 +468,8 @@ describe("review-queue edge: notify, announce, reconcile and runReviewQueue", ()
     ]);
   });
 
-  it("skips set when group already matches and reconciles end-to-end in EDN and JSON", async () => {
-    const tabCalls: (readonly string[])[] = [];
+  it("skips apply when group already matches and reconciles end-to-end in EDN and JSON", async () => {
+    const tabCalls: (readonly [readonly string[], string | undefined])[] = [];
     const unchanged = await reconcile(
       {
         group: DEFAULT_GROUP,
@@ -402,15 +484,30 @@ describe("review-queue edge: notify, announce, reconcile and runReviewQueue", ()
         spawnProcess: () => {},
         which: async () => false,
         sleepMs: async () => {},
-        runTabGroup: async (args) => {
-          tabCalls.push(args);
+        runTabGroup: async (args, stdinText) => {
+          tabCalls.push([args, stdinText]);
           return holding([pr1]);
         },
       },
     );
     assert.deepEqual(unchanged, { unchanged: true });
-    assert.deepEqual(tabCalls, [["get", "--group", "Review", "--json"]]);
+    assert.deepEqual(tabCalls, [
+      [
+        [
+          "query",
+          "--where",
+          '{"group":{"===":[{"var":"group.title"},"Review"]}}',
+          "--caller",
+          "review-queue",
+          "--reason",
+          "Read group Review",
+          "--json",
+        ],
+        undefined,
+      ],
+    ]);
 
+    const applyCalls: (readonly [readonly string[], string | undefined])[] = [];
     const ednResult = await runReviewQueue(
       {
         chunkSize: DEFAULT_CHUNK_SIZE,
@@ -429,7 +526,10 @@ describe("review-queue edge: notify, announce, reconcile and runReviewQueue", ()
         sleepMs: async () => {},
         readQueueText: async () =>
           `[{:url "${pr1}" :kind :merge :topic "kanban"}]`,
-        runTabGroup: async (args) => (args[0] === "get" ? NO_GROUP : SET_OK),
+        runTabGroup: async (args, stdinText) => {
+          applyCalls.push([args, stdinText]);
+          return args[0] === "query" ? EMPTY_QUERY : APPLY_OK;
+        },
       },
     );
     assert.equal(ednResult.status, 0);
@@ -437,5 +537,26 @@ describe("review-queue edge: notify, announce, reconcile and runReviewQueue", ()
     const parsedOut = parseEdn(ednResult.stdout) as Record<string, unknown>;
     assert.ok(Array.isArray(parsedOut.chunks));
     assert.ok(parsedOut["tab-group"] !== undefined);
+    assert.equal(applyCalls.length, 2);
+    assert.deepEqual(applyCalls[1]?.[0], ["apply", "--from", "-", "--json"]);
+    assert.deepEqual(JSON.parse(applyCalls[1]?.[1] ?? "{}"), {
+      protocol: 2,
+      command: "apply",
+      meta: {
+        caller: "review-queue",
+        reason: "Reconcile Review (1 tab)",
+      },
+      waitForLoad: true,
+      changes: [
+        {
+          kind: "group",
+          to: {
+            createWindow: true,
+            title: "Review",
+            tabs: [{ url: pr1 }],
+          },
+        },
+      ],
+    });
   });
 });

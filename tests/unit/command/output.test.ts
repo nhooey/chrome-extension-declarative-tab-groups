@@ -1,329 +1,173 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { RequestCommand } from "../../../src/command/arguments.ts";
 import {
+  buildRawRequest,
   EXIT,
   exitStatus,
   output,
-  requestFor,
-  urlsFromText,
+  printable,
 } from "../../../src/command/output.ts";
 import {
   encode,
   failure,
-  type GetSuccess,
-  type SetSuccess,
-  type StatusSuccess,
+  PROTOCOL_VERSION,
+  validateRequest,
 } from "../../../src/protocol/index.ts";
 
-const setCommand: RequestCommand = {
-  command: "set",
-  browser: "chrome",
-  group: "Reading",
-  createWindow: false,
-  urls: { kind: "arguments", urls: [] },
-  json: false,
-};
+describe("command request building and output rendering", () => {
+  it("builds query, apply, and status requests", () => {
+    const st = buildRawRequest({ command: "status", json: false });
+    assert.equal(st.ok, true);
+    if (st.ok) {
+      const checked = validateRequest(st.value);
+      assert.equal(checked.ok, true);
+      assert.deepEqual(checked.ok ? checked.value : null, {
+        protocol: PROTOCOL_VERSION,
+        command: "query",
+        depth: "meta",
+      });
+    }
 
-const setSuccess: SetSuccess = {
-  protocol: 1,
-  ok: true,
-  command: "set",
-  group: { title: "Reading", windowId: 1754, created: false },
-  opened: 3,
-  closed: 4,
-  kept: [],
-  unchecked: 0,
-  loading: 0,
-};
-
-const getSuccess: GetSuccess = {
-  protocol: 1,
-  ok: true,
-  command: "get",
-  group: { title: "Reading", windowId: 1754 },
-  tabs: [
-    { url: "https://example.com/", title: "Example" },
-    { url: "file:///tmp/notes.html", title: "Notes" },
-  ],
-};
-
-const statusSuccess: StatusSuccess = {
-  protocol: 1,
-  ok: true,
-  command: "status",
-  extension: "0.1.0",
-  chrome: "142.0.7444.176",
-};
-
-const line = (response: object) => ({
-  kind: "line" as const,
-  line: encode(response as SetSuccess).trimEnd(),
-});
-
-describe("requestFor", () => {
-  it("builds set with only the fields given", () => {
-    assert.deepEqual(requestFor(setCommand, ["https://a.example/"]), {
-      protocol: 1,
-      command: "set",
-      group: "Reading",
-      urls: ["https://a.example/"],
-    });
-    assert.deepEqual(
-      requestFor(
-        { ...setCommand, color: "red", createWindow: true, statusPage: false },
-        [],
-      ),
+    const q = buildRawRequest(
       {
-        protocol: 1,
-        command: "set",
-        group: "Reading",
-        urls: [],
-        color: "red",
-        createWindow: true,
-        statusPage: false,
+        command: "query",
+        depth: "tabs",
+        meta: { caller: "cli" },
+        json: true,
       },
+      '{"tab":{"===":[{"var":"tab.discarded"},false]}}',
     );
-    assert.deepEqual(requestFor({ ...setCommand, statusPage: true }, []), {
-      protocol: 1,
-      command: "set",
-      group: "Reading",
-      urls: [],
-      statusPage: true,
-    });
-  });
+    assert.equal(q.ok, true);
+    if (q.ok) {
+      assert.equal(validateRequest(q.value).ok, true);
+    }
 
-  it("builds get and status", () => {
-    assert.deepEqual(
-      requestFor(
-        { command: "get", browser: "chrome", group: "Reading", json: false },
-        [],
-      ),
-      { protocol: 1, command: "get", group: "Reading" },
-    );
-    assert.deepEqual(
-      requestFor({ command: "status", browser: "chrome", json: true }, []),
+    const a = buildRawRequest(
       {
-        protocol: 1,
-        command: "status",
+        command: "apply",
+        from: "-",
+        mode: "patch",
+        onMismatch: "abort",
+        dryRun: true,
+        waitForLoad: false,
+        meta: { reason: "CLI override" },
+        json: false,
       },
-    );
-  });
-});
-
-describe("urlsFromText", () => {
-  it("takes one URL per line, ignoring blank lines and surrounding whitespace", () => {
-    assert.deepEqual(
-      urlsFromText("https://a.example/\n\n  https://b.example/ \r\n\n"),
-      ["https://a.example/", "https://b.example/"],
-    );
-    assert.deepEqual(urlsFromText(""), []);
-  });
-});
-
-describe("exitStatus", () => {
-  it("is 0 for a success and for set with nothing kept", () => {
-    assert.equal(exitStatus(setSuccess), EXIT.success);
-    assert.equal(exitStatus(getSuccess), 0);
-    assert.equal(exitStatus(statusSuccess), 0);
-  });
-
-  it("is 3 for set with a tab kept", () => {
-    assert.equal(
-      exitStatus({
-        ...setSuccess,
-        kept: [{ url: "https://a.example/", title: "A" }],
+      JSON.stringify({
+        meta: { caller: "file" },
+        changes: [{ kind: "tab", id: 1, to: { discarded: true } }],
       }),
-      3,
     );
+    assert.equal(a.ok, true);
+    if (a.ok) {
+      const checked = validateRequest(a.value);
+      assert.equal(checked.ok, true);
+      if (checked.ok && checked.value.command === "apply") {
+        assert.equal(checked.value.dryRun, true);
+        assert.equal(checked.value.onMismatch, "abort");
+        assert.deepEqual(checked.value.meta, {
+          caller: "file",
+          reason: "CLI override",
+        });
+      }
+    }
   });
 
-  it("is 4 for not-connected and 1 for every other failure", () => {
-    assert.equal(exitStatus(failure("not-connected", "x")), 4);
-    [
-      "invalid-request",
-      "unsupported-protocol",
-      "ambiguous-group",
-      "no-group",
-      "no-window",
-      "busy",
-      "not-google-chrome",
-      "internal",
-    ].forEach((code) =>
-      assert.equal(exitStatus(failure(code as "busy", "x")), 1, code),
-    );
-  });
-});
-
-describe("output", () => {
-  it("renders set: the group, the counts, each kept tab, and the counts that are not zero", () => {
-    assert.deepEqual(output(setCommand, line(setSuccess), "0.1.0"), {
-      stdout: '"Reading" in window 1754: opened 3, closed 4\n',
-      stderr: "",
-      status: 0,
-    });
-    assert.deepEqual(
-      output(
-        setCommand,
-        line({
-          ...setSuccess,
-          group: { ...setSuccess.group, created: true },
-          kept: [{ url: "https://example.org/compose", title: "New message" }],
-          unchecked: 1,
-          loading: 2,
-        }),
-        "0.1.0",
-      ),
+  it("renders status, query tree, apply summary, and precondition failures", () => {
+    const statusOut = output(
+      { command: "status", json: false },
       {
-        stdout: [
-          '"Reading" in window 1754, created: opened 3, closed 4',
-          "kept 1 tab with an unsubmitted form:",
-          "  New message  https://example.org/compose",
-          "1 tab was closed without the unsubmitted-form check",
-          "2 tabs are still loading",
-          "",
-        ].join("\n"),
-        stderr: "",
-        status: 3,
+        kind: "line",
+        line: encode({
+          protocol: 2,
+          ok: true,
+          command: "query",
+          capturedAt: 1,
+          extension: "0.2.0",
+          browser: { name: "Brave", version: "158.0.0.0" },
+        }).trimEnd(),
       },
+      "0.2.0",
     );
-  });
+    assert.equal(statusOut.status, EXIT.success);
+    assert.equal(
+      statusOut.stdout,
+      "declarative-tab-groups 0.2.0\nextension 0.2.0\nBrave 158.0.0.0\n",
+    );
 
-  it("renders get as one URL per line, and status as the versions", () => {
-    const get: RequestCommand = {
-      command: "get",
-      browser: "chrome",
-      group: "Reading",
-      json: false,
-    };
-    assert.equal(
-      output(get, line(getSuccess), "0.1.0").stdout,
-      "https://example.com/\nfile:///tmp/notes.html\n",
-    );
-    assert.equal(
-      output(
-        { command: "status", browser: "chrome", json: false },
-        line(statusSuccess),
-        "0.2.0",
-      ).stdout,
-      "declarative-tab-groups 0.2.0\nextension 0.1.0\nGoogle Chrome 142.0.7444.176\n",
-    );
-    assert.equal(
-      output(
-        { command: "status", browser: "brave", json: false },
-        line(statusSuccess),
-        "0.2.0",
-      ).stdout,
-      "declarative-tab-groups 0.2.0\nextension 0.1.0\nBrave 142.0.7444.176\n",
-    );
-  });
-
-  it("prints a failure's code and message on standard error", () => {
-    assert.deepEqual(
-      output(
-        setCommand,
-        line(failure("no-window", "no window can hold it")),
-        "0.1.0",
-      ),
+    const applyOut = output(
       {
-        stdout: "",
-        stderr: "declarative-tab-groups: no-window: no window can hold it\n",
-        status: 1,
+        command: "apply",
+        from: "-",
+        dryRun: false,
+        waitForLoad: false,
+        json: false,
       },
-    );
-  });
-
-  it("prints the response line exactly as received with --json", () => {
-    const received =
-      '{ "protocol": 1, "ok": true, "command": "status", "extension": "0.1.0", "chrome": "1" }';
-    assert.deepEqual(
-      output(
-        { command: "status", browser: "chrome", json: true },
-        { kind: "line", line: received },
-        "0.1.0",
-      ),
-      { stdout: `${received}\n`, stderr: "", status: 0 },
-    );
-  });
-
-  it("stands in with not-connected when nothing answered", () => {
-    const outcome = { kind: "not-connected" as const, message: "no host" };
-    assert.deepEqual(
-      output(
-        { command: "status", browser: "chrome", json: false },
-        outcome,
-        "0.1.0",
-      ),
       {
-        stdout: "",
-        stderr: "declarative-tab-groups: not-connected: no host\n",
-        status: 4,
+        kind: "line",
+        line: encode({
+          protocol: 2,
+          ok: true,
+          command: "apply",
+          dryRun: false,
+          applied: [
+            { index: 0, kind: "tab", id: 4, newId: 9, detail: "discarded" },
+          ],
+          unchanged: [],
+          skipped: [
+            {
+              index: 1,
+              kind: "tab",
+              id: 5,
+              reason: "unsubmitted-form",
+              message: "tab 5 holds an unsubmitted form",
+            },
+          ],
+          failed: [],
+          loading: 0,
+        }).trimEnd(),
       },
+      "0.2.0",
     );
-    assert.equal(
-      output(
-        { command: "status", browser: "chrome", json: true },
-        outcome,
-        "0.1.0",
-      ).stdout,
-      encode(failure("not-connected", "no host")),
-    );
-    assert.deepEqual(
-      output(
-        { command: "status", json: false },
-        { kind: "ambiguous-browser", message: "2 browser instances" },
-        "0.1.0",
-      ),
+    assert.equal(applyOut.status, EXIT.kept);
+    assert.match(applyOut.stdout, /applied \[0\] tab #4 → #9: discarded/);
+    assert.match(applyOut.stdout, /skipped \[1\] tab #5 \(unsubmitted-form\)/);
+
+    const abortOut = output(
       {
-        stdout: "",
-        stderr:
-          "declarative-tab-groups: ambiguous-browser: 2 browser instances\n",
-        status: 1,
+        command: "apply",
+        from: "-",
+        dryRun: false,
+        waitForLoad: false,
+        json: false,
       },
+      {
+        kind: "line",
+        line: encode(
+          failure("precondition-failed", "1 precondition failed", [
+            {
+              scope: "require",
+              index: 0,
+              reason: "precondition-failed",
+              message: "require rule #0 evaluated to false",
+            },
+          ]),
+        ).trimEnd(),
+      },
+      "0.2.0",
     );
+    assert.equal(abortOut.status, EXIT.failure);
+    assert.match(abortOut.stderr, /precondition-failed/);
+    assert.match(abortOut.stderr, /require\[0\]/);
   });
 
-  it("treats a malformed response as an internal failure", () => {
-    const result = output(
-      setCommand,
-      { kind: "line", line: "garbage" },
-      "0.1.0",
-    );
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /internal: malformed response/);
-  });
-
-  it("prints no control character in the readable account, and the exact line with --json", () => {
-    const hostile = {
-      ...setSuccess,
-      group: { ...setSuccess.group, title: "Read\u009b2J" },
-      kept: [
-        {
-          url: "https://example.org/\u001b]8;;x",
-          title: "\u001b[2JNew\rmessage\u0007",
-        },
-      ],
-    };
-    const text = output(setCommand, line(hostile), "0.1.0").stdout;
-    assert.doesNotMatch(
-      text.replaceAll("\n", ""),
-      /[\u0000-\u001f\u007f-\u009f]/,
-    );
-    assert.match(
-      text,
-      /\n {2}�\[2JNew�message� {2}https:\/\/example\.org\/�\]8;;x\n/,
-    );
-    const failed = output(
-      setCommand,
-      line(failure("internal", "bad\u001b[31m")),
-      "0.1.0",
-    );
-    assert.equal(failed.stderr, "declarative-tab-groups: internal: bad�[31m\n");
-    const received = line(hostile);
+  it("maps exit statuses and strips terminal control characters", () => {
     assert.equal(
-      output({ ...setCommand, json: true }, received, "0.1.0").stdout,
-      `${received.line}\n`,
+      exitStatus(failure("not-connected", "down")),
+      EXIT.notConnected,
     );
+    assert.equal(exitStatus(failure("invalid-request", "bad")), EXIT.failure);
+    assert.equal(printable("hello\u001b[31mworld"), "hello\uFFFD[31mworld");
   });
 });

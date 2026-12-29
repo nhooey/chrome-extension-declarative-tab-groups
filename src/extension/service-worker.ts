@@ -1,17 +1,18 @@
-// The service worker's edge: Chrome's callbacks become the connection's
-// events, and the transition's effects become Chrome calls. The port, the
-// connection's state and the per-group queue live here, in the closure of
-// `startServiceWorker`, and nowhere else. `background.ts` hands it Chrome.
-// Before it handles a request, it ends each request a stopped worker left
-// under way in the stored progress, which outlives the worker.
+// The service worker's edge: Chrome's callbacks become connection events,
+// effects become Chrome calls, and both native-host and command-console
+// requests flow through one serialized FIFO queue with pure history folding
+// persisted to `chrome.storage.local`.
 
 import {
   failure,
+  type Request,
   type RequestEnvelope,
+  type Response,
   type ResponseEnvelope,
+  validateRequest,
 } from "../protocol/index.ts";
 import { type Brand, isSupportedBrowser } from "./browser.ts";
-import { handleRequest, queueKey, type Services } from "./commands.ts";
+import { handleRequest, type Services } from "./commands.ts";
 import {
   type ConnectionEvent,
   type ConnectionState,
@@ -23,13 +24,17 @@ import {
   RECONNECT_PERIOD_MINUTES,
   transition,
 } from "./connection.ts";
+import {
+  appendHistory,
+  createHistoryEntry,
+  HISTORY_STORAGE_KEY,
+  type HistoryEntry,
+  type HistorySource,
+  parseStoredHistory,
+} from "./history.ts";
 import { NATIVE_HOST_NAME } from "./identity.ts";
-import { endInterrupted } from "./progress-store.ts";
-import { MAX_WAITING, queueByKey } from "./queue.ts";
-import { messageOf, within } from "./tab-strip.ts";
-
-/** How long the worker waits, at its start, to end the requests a stopped worker left under way. */
-export const RECOVERY_TIMEOUT_MS = 5_000;
+import { createQueue, MAX_WAITING } from "./queue.ts";
+import { messageOf } from "./tab-strip.ts";
 
 type Listen<T extends unknown[]> = {
   readonly addListener: (listener: (...args: T) => void) => void;
@@ -42,6 +47,23 @@ export type NativePort = {
   readonly onMessage: Listen<[message: unknown]>;
   readonly onDisconnect: Listen<[]>;
 };
+
+/** The members of `chrome.storage.local` used for capped command history. */
+export type HistoryStorage = {
+  readonly get: (key: string) => Promise<{ readonly [key: string]: unknown }>;
+  readonly set: (items: {
+    readonly [HISTORY_STORAGE_KEY]: readonly HistoryEntry[];
+  }) => Promise<void>;
+};
+
+export type ConsoleMessage =
+  | { readonly type: "execute"; readonly request: unknown }
+  | { readonly type: "clear-history" };
+
+export type ConsoleReply =
+  | { readonly ok: true; readonly response: Response }
+  | { readonly ok: true; readonly cleared: true }
+  | { readonly ok: false; readonly error: string };
 
 /** What the service worker needs of Chrome besides the tab strip. */
 export type WorkerRuntime = {
@@ -60,6 +82,14 @@ export type WorkerRuntime = {
     readonly clear: (name: string) => Promise<boolean>;
     readonly onAlarm: Listen<[alarm: { readonly name: string }]>;
   };
+  readonly history: HistoryStorage;
+  /** Optional message channel from `console.html`. */
+  readonly onConsoleMessage?: (
+    handler: (message: unknown) => Promise<ConsoleReply>,
+  ) => void;
+  /** Optional toolbar action click handler opening `console.html`. */
+  readonly onActionClicked?: Listen<[]>;
+  readonly openConsole?: () => Promise<void>;
   readonly log: (message: string) => void;
   readonly services: Services;
 };
@@ -68,16 +98,15 @@ const post = (port: NativePort | null, envelope: ResponseEnvelope): void => {
   try {
     port?.postMessage(envelope);
   } catch {
-    // The port closed while the request ran; its host has gone, and the
-    // response has nobody to go to.
+    // The port closed while the request ran.
   }
 };
 
 /**
  * Starts the worker in a supported browser (Google Chrome or Brave):
- * listens for browser start, install and the reconnect alarm, and connects
- * to the native host. In any other browser it does nothing at all and
- * returns false.
+ * connects to the native host, serializes every `query`/`apply` from both
+ * the native port and the command console through a single FIFO queue, and
+ * records each completed execution in `chrome.storage.local`.
  */
 export const startServiceWorker = (runtime: WorkerRuntime): boolean => {
   if (runtime.brands === undefined || !isSupportedBrowser(runtime.brands)) {
@@ -85,30 +114,80 @@ export const startServiceWorker = (runtime: WorkerRuntime): boolean => {
   }
   let state: ConnectionState = INITIAL_STATE;
   let port: NativePort | null = null;
-  const enqueue = queueByKey();
-  const { clock, progress } = runtime.services;
-  // A request a stopped worker left under way is ended first, so no
-  // request's progress is written over; a storage that has not answered
-  // within `RECOVERY_TIMEOUT_MS` holds up no request.
-  const recovery = new AbortController();
-  const recovered = within(
-    clock,
-    RECOVERY_TIMEOUT_MS,
-    endInterrupted(progress, clock.now(), recovery.signal),
-    undefined,
-  ).finally(() => recovery.abort());
+  let entrySeq = 0;
+  const enqueue = createQueue(MAX_WAITING);
 
-  const answer = (to: NativePort | null, envelope: RequestEnvelope): void => {
-    const respond = () => handleRequest(runtime.services, envelope.request);
-    const key = queueKey(envelope.request);
-    const full = () =>
-      failure(
-        "busy",
-        `${MAX_WAITING} requests already wait for the group ${JSON.stringify(key)}`,
+  const persistEntry = async (entry: HistoryEntry): Promise<void> => {
+    try {
+      const stored = await runtime.history.get(HISTORY_STORAGE_KEY);
+      const next = appendHistory(
+        parseStoredHistory(stored[HISTORY_STORAGE_KEY]),
+        entry,
       );
-    void recovered
-      .then(() => (key === null ? respond() : enqueue(key, respond, full)))
-      .then((response) => post(to, { id: envelope.id, response }));
+      await runtime.history.set({ [HISTORY_STORAGE_KEY]: next });
+    } catch {
+      // History storage failures never break command execution.
+    }
+  };
+
+  const executeSerialized = (
+    request: Request,
+    source: HistorySource,
+  ): Promise<Response> => {
+    const full = (): Response =>
+      failure("busy", `${MAX_WAITING} requests already wait in the queue`);
+    return enqueue(async () => {
+      const started = runtime.services.clock.now();
+      const handled = await handleRequest(runtime.services, request);
+      const finished = runtime.services.clock.now();
+      entrySeq += 1;
+      await persistEntry(
+        createHistoryEntry({
+          id: `${finished}-${entrySeq}`,
+          at: finished,
+          durationMs: finished - started,
+          source,
+          request,
+          response: handled.response,
+          summary: handled.summary,
+        }),
+      );
+      return handled.response;
+    }, full);
+  };
+
+  const answerNative = (
+    to: NativePort | null,
+    envelope: RequestEnvelope,
+  ): void => {
+    void executeSerialized(envelope.request, "native-host").then((response) =>
+      post(to, { id: envelope.id, response }),
+    );
+  };
+
+  const handleConsole = async (message: unknown): Promise<ConsoleReply> => {
+    if (typeof message !== "object" || message === null) {
+      return { ok: false, error: "invalid console message" };
+    }
+    const type = (message as { readonly type?: unknown }).type;
+    if (type === "clear-history") {
+      try {
+        await runtime.history.set({ [HISTORY_STORAGE_KEY]: [] });
+        return { ok: true, cleared: true };
+      } catch (error) {
+        return { ok: false, error: messageOf(error) };
+      }
+    }
+    if (type === "execute") {
+      const raw = (message as { readonly request?: unknown }).request;
+      const checked = validateRequest(raw);
+      if (!checked.ok) {
+        return { ok: true, response: checked.error };
+      }
+      const response = await executeSerialized(checked.value, "console");
+      return { ok: true, response };
+    }
+    return { ok: false, error: `unknown console message type ${String(type)}` };
   };
 
   const connect = (): void => {
@@ -167,7 +246,7 @@ export const startServiceWorker = (runtime: WorkerRuntime): boolean => {
         void runtime.alarms.clear(RECONNECT_ALARM);
         return;
       case "handle":
-        answer(port, effect.envelope);
+        answerNative(port, effect.envelope);
         return;
       case "post":
         post(port, effect.envelope);
@@ -190,6 +269,10 @@ export const startServiceWorker = (runtime: WorkerRuntime): boolean => {
     if (alarm.name === RECONNECT_ALARM) {
       dispatch({ kind: "alarm" });
     }
+  });
+  runtime.onConsoleMessage?.(handleConsole);
+  runtime.onActionClicked?.addListener(() => {
+    void runtime.openConsole?.();
   });
   dispatch({ kind: "start" });
   return true;

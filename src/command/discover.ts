@@ -5,7 +5,7 @@
 
 import { lstat, readdir, unlink } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import type { Browser } from "../host/guard.ts";
 import {
@@ -18,8 +18,7 @@ import type { Result } from "../protocol/index.ts";
 /** One live native-messaging host socket found on disk. */
 export type HostInstance = {
   readonly browser: Browser;
-  /** The host process ID, or null for a legacy `host.sock`. */
-  readonly pid: number | null;
+  readonly pid: number;
   readonly path: string;
 };
 
@@ -46,7 +45,7 @@ export const BROWSER_DISPLAY: { readonly [B in Browser]: string } = {
 
 const compareHosts = (a: HostInstance, b: HostInstance): number =>
   a.browser.localeCompare(b.browser) ||
-  (a.pid ?? 0) - (b.pid ?? 0) ||
+  a.pid - b.pid ||
   a.path.localeCompare(b.path);
 
 const matchesSelector = (host: HostInstance, selector: HostSelector): boolean =>
@@ -55,13 +54,8 @@ const matchesSelector = (host: HostInstance, selector: HostSelector): boolean =>
 
 const describeOption = (host: HostInstance, browserCount: number): string => {
   const label = BROWSER_DISPLAY[host.browser];
-  if (browserCount === 1) {
-    return host.pid === null
-      ? `--browser ${host.browser} (${label})`
-      : `--browser ${host.browser} (${label}, pid ${host.pid})`;
-  }
-  return host.pid === null
-    ? `--socket ${host.path} (${label})`
+  return browserCount === 1
+    ? `--browser ${host.browser} (${label}, pid ${host.pid})`
     : `--pid ${host.pid} (${label}, ${host.path})`;
 };
 
@@ -106,11 +100,7 @@ export const resolveTarget = (
       };
     }
     const available = sorted
-      .map((host) =>
-        host.pid === null
-          ? `${BROWSER_DISPLAY[host.browser]} (--browser ${host.browser})`
-          : `${BROWSER_DISPLAY[host.browser]} (pid ${host.pid})`,
-      )
+      .map((host) => `${BROWSER_DISPLAY[host.browser]} (pid ${host.pid})`)
       .join(", ");
     return {
       kind: "none",
@@ -183,9 +173,9 @@ const pruneIfSocket = async (path: string): Promise<void> => {
 };
 
 /**
- * Discovers live host sockets under `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/`
- * (plus a legacy `host.sock` in the parent state folder if alive), pruning
- * stale sockets that refuse connections.
+ * Discovers live host sockets under
+ * `${XDG_STATE_HOME:-$HOME/.local/state}/declarative-tab-groups/hosts/`,
+ * pruning stale sockets that refuse connections.
  */
 export const discoverLiveHosts = async (
   env: Environment,
@@ -215,14 +205,6 @@ export const discoverLiveHosts = async (
       };
     }
   }
-  const legacyPath = join(dirname(folder.value), "host.sock");
-  const legacyIsSocket = await lstat(legacyPath).then(
-    (status) => status.isSocket(),
-    () => false,
-  );
-  if (legacyIsSocket) {
-    candidates.push({ browser: "chrome", pid: null, path: legacyPath });
-  }
 
   const probed = await Promise.all(
     candidates.map(async (candidate) => ({
@@ -232,10 +214,7 @@ export const discoverLiveHosts = async (
   );
   await Promise.all(
     probed
-      .filter(
-        ({ status, candidate }) =>
-          status === "refused" && candidate.pid !== null,
-      )
+      .filter(({ status }) => status === "refused")
       .map(({ candidate }) => pruneIfSocket(candidate.path)),
   );
   return {

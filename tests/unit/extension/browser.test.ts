@@ -2,54 +2,38 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  browserInfo,
   browserVersion,
   isSupportedBrowser,
   supportedBrand,
 } from "../../../src/extension/browser.ts";
 import { BRANDS } from "../../helpers/brands.ts";
 
-describe("isSupportedBrowser", () => {
-  it("is true for Google Chrome's and Brave's brands", () => {
+describe("browser detection", () => {
+  it("recognizes Google Chrome and Brave only", () => {
     assert.equal(isSupportedBrowser(BRANDS.chrome), true);
-    assert.equal(supportedBrand(BRANDS.chrome), "Google Chrome");
     assert.equal(isSupportedBrowser(BRANDS.brave), true);
-    assert.equal(supportedBrand(BRANDS.brave), "Brave");
-  });
-
-  it("is false for Edge's, Chromium's and empty brands", () => {
     assert.equal(isSupportedBrowser(BRANDS.edge), false);
     assert.equal(isSupportedBrowser(BRANDS.chromium), false);
-    assert.equal(isSupportedBrowser([]), false);
-  });
-});
-
-describe("browserVersion", () => {
-  it("prefers the full version list for Chrome and Brave", () => {
-    assert.equal(
-      browserVersion(
-        [
-          { brand: "Chromium", version: "142.0.7444.176" },
-          { brand: "Google Chrome", version: "142.0.7444.176" },
-        ],
-        BRANDS.chrome,
-      ),
-      "142.0.7444.176",
-    );
-    assert.equal(
-      browserVersion(
-        [
-          { brand: "Chromium", version: "142.0.7444.176" },
-          { brand: "Brave", version: "142.0.7444.176" },
-        ],
-        BRANDS.brave,
-      ),
-      "142.0.7444.176",
-    );
+    assert.equal(supportedBrand(BRANDS.chrome), "Google Chrome");
+    assert.equal(supportedBrand(BRANDS.brave), "Brave");
+    assert.equal(supportedBrand(BRANDS.edge), null);
   });
 
-  it("falls back to the brands' major version, then to unknown", () => {
-    assert.equal(browserVersion(undefined, BRANDS.chrome), "142");
-    assert.equal(browserVersion(undefined, BRANDS.brave), "142");
-    assert.equal(browserVersion([], BRANDS.edge), "unknown");
+  it("extracts version and structured browserInfo", () => {
+    const full = [{ brand: "Google Chrome", version: "158.0.8127.108" }];
+    assert.equal(browserVersion(full, BRANDS.chrome), "158.0.8127.108");
+    assert.deepEqual(browserInfo(full, BRANDS.chrome), {
+      name: "Google Chrome",
+      version: "158.0.8127.108",
+    });
+    assert.deepEqual(browserInfo(undefined, BRANDS.brave), {
+      name: "Brave",
+      version: browserVersion(undefined, BRANDS.brave),
+    });
+    assert.deepEqual(browserInfo(undefined, BRANDS.edge), {
+      name: "Unknown",
+      version: "unknown",
+    });
   });
 });

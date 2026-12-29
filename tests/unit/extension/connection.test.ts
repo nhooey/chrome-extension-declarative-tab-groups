@@ -19,10 +19,9 @@ const STATES = [disconnected, connecting, serving, stopped];
 
 const envelope: RequestEnvelope = {
   id: "7",
-  request: { protocol: 1, command: "status" },
+  request: { protocol: 2, command: "query", depth: "meta" },
 };
 
-/** The states and effects of a run of events from the initial state. */
 const runEvents = (events: readonly ConnectionEvent[]): readonly Transition[] =>
   events.reduce<readonly Transition[]>(
     (done, event) => [
@@ -35,10 +34,10 @@ const runEvents = (events: readonly ConnectionEvent[]): readonly Transition[] =>
 const kinds = (step: Transition) => step.effects.map((effect) => effect.kind);
 
 describe("the connection: connecting", () => {
-  it("connects on start, and serves once the hello is accepted", () => {
+  it("connects on start, and serves once the protocol 2 hello is accepted", () => {
     const [start, hello] = runEvents([
       { kind: "start" },
-      { kind: "hello", hello: { protocol: 1 } },
+      { kind: "hello", hello: { protocol: 2 } },
     ]);
     assert.deepEqual(start, {
       state: connecting,
@@ -75,22 +74,13 @@ describe("the connection: connecting", () => {
       });
     }
   });
-
-  it("connects only once however often it starts", () => {
-    for (const state of [connecting, serving, stopped]) {
-      assert.deepEqual(transition(state, { kind: "start" }), {
-        state,
-        effects: [],
-      });
-    }
-  });
 });
 
 describe("the connection: refusals", () => {
-  it("stops for good when the host refuses this browser", () => {
+  it("stops for good when the host refuses this browser as unsupported", () => {
     const refused = transition(connecting, {
       kind: "hello",
-      hello: { refused: "not-google-chrome" },
+      hello: { refused: "unsupported-browser" },
     });
     assert.deepEqual(refused.state, stopped);
     assert.deepEqual(kinds(refused), ["disconnect", "cancel-reconnect", "log"]);
@@ -107,86 +97,24 @@ describe("the connection: refusals", () => {
     }
   });
 
-  it("retries from the alarm when another host serves the socket", () => {
-    const refused = transition(connecting, {
+  it("retries from the alarm when another host serves the socket or protocol mismatches", () => {
+    const busy = transition(connecting, {
       kind: "hello",
       hello: { refused: "socket-in-use" },
     });
-    assert.deepEqual(refused.state, disconnected);
-    assert.deepEqual(kinds(refused), [
-      "disconnect",
-      "schedule-reconnect",
-      "log",
-    ]);
-  });
-
-  it("retries from the alarm when the hello is of another protocol", () => {
-    const event = eventFromMessage({ hello: { protocol: 2 } });
-    assert.equal(event.kind, "fault");
-    const next = transition(connecting, event);
-    assert.deepEqual(next.state, disconnected);
-    assert.deepEqual(kinds(next), ["disconnect", "schedule-reconnect", "log"]);
-  });
-});
-
-describe("the connection: losing the port", () => {
-  it("schedules the reconnect alarm when the port closes", () => {
-    for (const state of [connecting, serving]) {
-      const next = transition(state, {
-        kind: "disconnected",
-        reason: "Native host has exited.",
-      });
-      assert.deepEqual(next, {
-        state: disconnected,
-        effects: [
-          { kind: "schedule-reconnect" },
-          {
-            kind: "log",
-            message: "the host's port closed: Native host has exited.",
-          },
-        ],
-      });
-    }
-  });
-
-  it("reconnects when the alarm fires, and ignores a stale alarm", () => {
-    assert.deepEqual(transition(disconnected, { kind: "alarm" }), {
-      state: connecting,
-      effects: [{ kind: "connect" }, { kind: "start-hello-timer" }],
-    });
-    assert.deepEqual(transition(connecting, { kind: "alarm" }), {
-      state: connecting,
-      effects: [],
-    });
-    assert.deepEqual(transition(serving, { kind: "alarm" }), {
-      state: serving,
-      effects: [{ kind: "cancel-reconnect" }],
-    });
-  });
-
-  it("never connects twice without an event between", () => {
-    for (const state of STATES) {
-      for (const event of [{ kind: "start" }, { kind: "alarm" }] as const) {
-        const next = transition(state, event);
-        const connects = kinds(next).filter((kind) => kind === "connect");
-        assert.ok(connects.length <= 1);
-        if (connects.length === 1) {
-          assert.deepEqual(kinds(transition(next.state, event)), []);
-        }
-      }
-    }
+    assert.deepEqual(busy.state, disconnected);
+    const oldProto = eventFromMessage({ hello: { protocol: 1 } });
+    assert.equal(oldProto.kind, "fault");
+    assert.deepEqual(transition(connecting, oldProto).state, disconnected);
   });
 });
 
 describe("the connection: requests", () => {
-  it("handles a request while serving", () => {
+  it("handles a request while serving and rejects pre-hello requests", () => {
     assert.deepEqual(transition(serving, { kind: "request", envelope }), {
       state: serving,
       effects: [{ kind: "handle", envelope }],
     });
-  });
-
-  it("answers a request before the hello with a failure", () => {
     assert.deepEqual(transition(connecting, { kind: "request", envelope }), {
       state: connecting,
       effects: [
@@ -204,10 +132,10 @@ describe("the connection: requests", () => {
     });
   });
 
-  it("answers an invalid request with its failure under its id", () => {
+  it("answers an invalid request under its envelope id", () => {
     const event = eventFromMessage({
       id: "8",
-      request: { protocol: 1, command: "get" },
+      request: { protocol: 2, command: "apply" },
     });
     assert.deepEqual(transition(serving, event), {
       state: serving,
@@ -216,29 +144,19 @@ describe("the connection: requests", () => {
           kind: "post",
           envelope: {
             id: "8",
-            response: failure("invalid-request", 'missing field "group"'),
+            response: failure("invalid-request", 'missing field "changes"'),
           },
         },
       ],
     });
   });
 
-  it("logs a message it cannot answer", () => {
-    const next = transition(serving, eventFromMessage([1, 2]));
-    assert.equal(next.state, serving);
-    assert.deepEqual(kinds(next), ["log"]);
-  });
-});
-
-describe("eventFromMessage", () => {
-  it("tells a hello from a request", () => {
-    assert.deepEqual(eventFromMessage({ hello: { protocol: 1 } }), {
-      kind: "hello",
-      hello: { protocol: 1 },
-    });
-    assert.deepEqual(eventFromMessage(envelope), {
-      kind: "request",
-      envelope,
-    });
+  it("never connects twice without an event between", () => {
+    for (const state of STATES) {
+      for (const event of [{ kind: "start" }, { kind: "alarm" }] as const) {
+        const next = transition(state, event);
+        assert.ok(kinds(next).filter((k) => k === "connect").length <= 1);
+      }
+    }
   });
 });

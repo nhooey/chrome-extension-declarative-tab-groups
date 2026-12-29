@@ -2,6 +2,8 @@
 // tool serves Google Chrome and Brave, and other Chromium browsers name
 // themselves in the brand list too.
 
+import type { BrowserInfo } from "../protocol/index.ts";
+
 /** One entry of `navigator.userAgentData.brands` or of its `fullVersionList`. */
 export type Brand = { readonly brand: string; readonly version: string };
 
@@ -38,4 +40,17 @@ export const browserVersion = (
   return target === null
     ? "unknown"
     : (all.find((brand) => brand.brand === target)?.version ?? "unknown");
+};
+
+/** Structured `{ name, version }` for protocol `2` `query` responses. */
+export const browserInfo = (
+  fullVersionList: readonly Brand[] | undefined,
+  brands: readonly Brand[],
+): BrowserInfo => {
+  const all = [...(fullVersionList ?? []), ...brands];
+  const target = supportedBrand(all);
+  return {
+    name: target ?? "Unknown",
+    version: browserVersion(fullVersionList, brands),
+  };
 };

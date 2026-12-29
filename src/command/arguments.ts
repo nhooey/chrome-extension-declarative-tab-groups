@@ -1,16 +1,34 @@
-// The command's arguments, parsed into what to do: print help or the
-// version, run a subcommand, or report a usage error. Pure.
+// The command's arguments, parsed via Node's built-in `parseArgs` into
+// help, version, a subcommand value, or a usage error. Pure.
+
+import { parseArgs } from "node:util";
 
 import { type Browser, BROWSERS } from "../host/guard.ts";
-import { type Color, COLORS } from "../protocol/index.ts";
 import {
+  APPLY_MODES,
+  type ApplyMode,
+  type Depth,
+  DEPTHS,
+  GROUP_FIELDS,
+  type GroupField,
+  MISMATCH_POLICIES,
+  type MismatchPolicy,
+  type QueryFields,
+  type RequestMeta,
+  TAB_FIELDS,
+  type TabField,
+  WINDOW_FIELDS,
+  type WindowField,
+} from "../protocol/index.ts";
+import type { FocusOptions } from "./focus.ts";
+import {
+  APPLY_HELP,
   FOCUS_HELP,
-  GET_HELP,
   INSTALL_HELP,
   MAIN_HELP,
   PROGRAM,
+  QUERY_HELP,
   REVIEW_QUEUE_HELP,
-  SET_HELP,
   STATUS_HELP,
   UNINSTALL_HELP,
   WAKE_HELP,
@@ -38,33 +56,35 @@ import {
   type WakeOptions,
   type WhichAction,
 } from "./which.ts";
-import type { FocusOptions } from "./focus.ts";
 
-/** Where `set` takes its URLs from. */
-export type UrlSource =
-  | { readonly kind: "arguments"; readonly urls: readonly string[] }
-  /** A file, one URL per line; `-` is standard input. */
+export type WhereSource =
+  | { readonly kind: "inline"; readonly text: string }
   | { readonly kind: "file"; readonly path: string };
 
-export type SetCommand = {
-  readonly command: "set";
+export type QueryCommand = {
+  readonly command: "query";
   readonly browser?: Browser;
   readonly pid?: number;
   readonly socket?: string;
-  readonly group: string;
-  readonly color?: Color;
-  readonly createWindow: boolean;
-  readonly statusPage?: boolean;
-  readonly urls: UrlSource;
+  readonly depth?: Depth;
+  readonly fields?: QueryFields;
+  readonly where?: WhereSource;
+  readonly pruneEmpty?: boolean;
+  readonly meta?: RequestMeta;
   readonly json: boolean;
 };
 
-export type GetCommand = {
-  readonly command: "get";
+export type ApplyCommand = {
+  readonly command: "apply";
   readonly browser?: Browser;
   readonly pid?: number;
   readonly socket?: string;
-  readonly group: string;
+  readonly from: string;
+  readonly mode?: ApplyMode;
+  readonly onMismatch?: MismatchPolicy;
+  readonly dryRun: boolean;
+  readonly waitForLoad: boolean;
+  readonly meta?: RequestMeta;
   readonly json: boolean;
 };
 
@@ -76,10 +96,9 @@ export type StatusCommand = {
   readonly json: boolean;
 };
 
-/** A command that sends one request to the host. */
-export type RequestCommand = SetCommand | GetCommand | StatusCommand;
+/** A command that sends one protocol `2` request to the host. */
+export type RequestCommand = QueryCommand | ApplyCommand | StatusCommand;
 
-/** `install` or `uninstall`, which change only the user's links, and with `dryRun` nothing at all. */
 export type SetupCommand =
   | { readonly command: "install"; readonly dryRun: boolean }
   | { readonly command: "uninstall"; readonly dryRun: boolean };
@@ -116,14 +135,12 @@ export type Invocation =
   | { readonly kind: "help"; readonly text: string }
   | { readonly kind: "version" }
   | { readonly kind: "run"; readonly command: CommandValue }
-  /** `message` names the fault; `subcommand` is the one whose `--help` explains, if any. */
   | {
       readonly kind: "usage-error";
       readonly message: string;
       readonly subcommand: Subcommand | null;
     };
 
-/** The options a subcommand takes: whether each takes a single value, a repeatable value, or is a flag. */
 type OptionSpec = { readonly [name: string]: "value" | "repeatable" | "flag" };
 
 type Scanned = {
@@ -139,101 +156,98 @@ type Scan =
 const isOption = (argument: string): boolean =>
   argument.startsWith("-") && argument !== "-";
 
-/**
- * Splits the arguments into options and positionals. An option's value is
- * the next argument or follows `=`; `--` ends the options. An unknown
- * option, a repeated one, a missing value, or a value given to a flag is
- * a fault.
- */
 const scan = (args: readonly string[], spec: OptionSpec): Scan => {
-  const step = (
-    index: number,
-    options: ReadonlyMap<string, string | true>,
-    repeated: ReadonlyMap<string, readonly string[]>,
-    positionals: readonly string[],
-  ): Scan => {
-    const argument = args[index];
-    if (argument === undefined) {
-      return { ok: true, value: { options, repeated, positionals } };
+  const parseOptions = Object.fromEntries(
+    Object.entries(spec).map(([flagName, kind]) => [
+      flagName.slice(2),
+      kind === "flag"
+        ? ({ type: "boolean" } as const)
+        : kind === "repeatable"
+          ? ({ type: "string", multiple: true } as const)
+          : ({ type: "string", multiple: true } as const),
+    ]),
+  );
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args: [...args],
+      options: parseOptions,
+      strict: true,
+      allowPositionals: true,
+      tokens: true,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, message };
+  }
+
+  const seen = new Set<string>();
+  const options = new Map<string, string | true>();
+  const repeated = new Map<string, readonly string[]>();
+
+  for (const token of parsed.tokens ?? []) {
+    if (token.kind !== "option") {
+      continue;
     }
-    if (argument === "--") {
-      return {
-        ok: true,
-        value: {
-          options,
-          repeated,
-          positionals: [...positionals, ...args.slice(index + 1)],
-        },
-      };
-    }
-    if (!isOption(argument)) {
-      return step(index + 1, options, repeated, [...positionals, argument]);
-    }
-    const equals = argument.indexOf("=");
-    const name = equals === -1 ? argument : argument.slice(0, equals);
+    const name = `--${token.name}`;
     const kind = Object.hasOwn(spec, name) ? spec[name] : undefined;
     if (kind === undefined) {
       return { ok: false, message: `unknown option ${name}` };
     }
-    if (kind !== "repeatable" && options.has(name)) {
+    if (kind !== "repeatable" && seen.has(name)) {
       return { ok: false, message: `${name} is given more than once` };
     }
+    seen.add(name);
     if (kind === "flag") {
-      return equals === -1
-        ? step(
-            index + 1,
-            new Map([...options, [name, true]]),
-            repeated,
-            positionals,
-          )
-        : { ok: false, message: `${name} takes no value` };
+      options.set(name, true);
+    } else if (kind === "repeatable") {
+      repeated.set(name, [...(repeated.get(name) ?? []), token.value ?? ""]);
+    } else {
+      options.set(name, token.value ?? "");
     }
-    const value = equals === -1 ? args[index + 1] : argument.slice(equals + 1);
-    if (value === undefined) {
-      return { ok: false, message: `${name} needs a value` };
-    }
-    if (kind === "repeatable") {
-      const prior = repeated.get(name) ?? [];
-      return step(
-        index + (equals === -1 ? 2 : 1),
-        options,
-        new Map([...repeated, [name, [...prior, value]]]),
-        positionals,
-      );
-    }
-    return step(
-      index + (equals === -1 ? 2 : 1),
-      new Map([...options, [name, value]]),
-      repeated,
-      positionals,
-    );
+  }
+
+  return {
+    ok: true,
+    value: { options, repeated, positionals: parsed.positionals },
   };
-  return step(0, new Map(), new Map(), []);
 };
 
 const SUBCOMMANDS = {
-  set: {
-    help: SET_HELP,
+  query: {
+    help: QUERY_HELP,
     spec: {
       "--browser": "value",
       "--pid": "value",
       "--socket": "value",
-      "--group": "value",
-      "--color": "value",
-      "--create-window": "flag",
-      "--status-page": "flag",
-      "--no-status-page": "flag",
-      "--urls-from": "value",
+      "--depth": "value",
+      "--include-window-fields": "value",
+      "--exclude-window-fields": "value",
+      "--include-group-fields": "value",
+      "--exclude-group-fields": "value",
+      "--include-tab-fields": "value",
+      "--exclude-tab-fields": "value",
+      "--where": "value",
+      "--where-from": "value",
+      "--no-prune-empty": "flag",
+      "--caller": "value",
+      "--reason": "value",
       "--json": "flag",
     },
   },
-  get: {
-    help: GET_HELP,
+  apply: {
+    help: APPLY_HELP,
     spec: {
       "--browser": "value",
       "--pid": "value",
       "--socket": "value",
-      "--group": "value",
+      "--from": "value",
+      "--mode": "value",
+      "--on-mismatch": "value",
+      "--dry-run": "flag",
+      "--wait-for-load": "flag",
+      "--caller": "value",
+      "--reason": "value",
       "--json": "flag",
     },
   },
@@ -313,6 +327,27 @@ const parsePositiveInt = (raw: string): number | null => {
 const repeatedOption = (scanned: Scanned, name: string): readonly string[] =>
   scanned.repeated.get(name) ?? [];
 
+const stringOption = (scanned: Scanned, name: string): string | undefined => {
+  const value = scanned.options.get(name);
+  return typeof value === "string" ? value : undefined;
+};
+
+const flag = (scanned: Scanned, name: string): boolean =>
+  scanned.options.get(name) === true;
+
+const usage = (message: string, subcommand: Subcommand | null): Invocation => ({
+  kind: "usage-error",
+  message,
+  subcommand,
+});
+
+const asksForHelp = (args: readonly string[]): boolean => {
+  const end = args.indexOf("--");
+  return (end === -1 ? args : args.slice(0, end)).some(
+    (argument) => argument === "--help" || argument === "-h",
+  );
+};
+
 type TargetOptions = {
   readonly browser?: Browser;
   readonly pid?: number;
@@ -336,22 +371,21 @@ const parseTarget = (
     };
   }
   const rawPid = stringOption(scanned, "--pid");
-  let pid: number | undefined;
-  if (rawPid !== undefined) {
-    const parsedPid = parsePositiveInt(rawPid);
-    if (parsedPid === null) {
-      return {
-        ok: false,
-        error: usage(
-          `--pid must be a positive integer, not ${JSON.stringify(rawPid)}`,
-          subcommand,
-        ),
-      };
-    }
-    pid = parsedPid;
+  const parsedPid = rawPid === undefined ? undefined : parsePositiveInt(rawPid);
+  if (rawPid !== undefined && parsedPid === null) {
+    return {
+      ok: false,
+      error: usage(
+        `--pid must be a positive integer, not ${JSON.stringify(rawPid)}`,
+        subcommand,
+      ),
+    };
   }
   const socket = stringOption(scanned, "--socket");
-  if (socket !== undefined && (rawBrowser !== undefined || pid !== undefined)) {
+  if (
+    socket !== undefined &&
+    (rawBrowser !== undefined || parsedPid !== undefined)
+  ) {
     return {
       ok: false,
       error: usage(
@@ -364,76 +398,220 @@ const parseTarget = (
     ok: true,
     value: {
       ...(rawBrowser === undefined ? {} : { browser: rawBrowser }),
-      ...(pid === undefined ? {} : { pid }),
+      ...(parsedPid === undefined || parsedPid === null
+        ? {}
+        : { pid: parsedPid }),
       ...(socket === undefined ? {} : { socket }),
     },
   };
 };
 
-const usage = (message: string, subcommand: Subcommand | null): Invocation => ({
-  kind: "usage-error",
-  message,
-  subcommand,
-});
+const parseMeta = (scanned: Scanned): RequestMeta | undefined => {
+  const caller = stringOption(scanned, "--caller");
+  const reason = stringOption(scanned, "--reason");
+  if (caller === undefined && reason === undefined) {
+    return undefined;
+  }
+  return {
+    ...(caller === undefined ? {} : { caller }),
+    ...(reason === undefined ? {} : { reason }),
+  };
+};
 
-/** Whether `--help` or `-h` comes before any `--`. */
-const asksForHelp = (args: readonly string[]): boolean => {
-  const end = args.indexOf("--");
-  return (end === -1 ? args : args.slice(0, end)).some(
-    (argument) => argument === "--help" || argument === "-h",
+const parseCsvFields = <const F extends string>(
+  raw: string,
+  allowed: readonly F[],
+  optionName: string,
+):
+  | { readonly ok: true; readonly value: readonly F[] }
+  | { readonly ok: false; readonly error: Invocation } => {
+  const items = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  if (items.length === 0) {
+    return {
+      ok: false,
+      error: usage(`${optionName} must list at least one field`, "query"),
+    };
+  }
+  const validated: F[] = [];
+  for (const item of items) {
+    if (!isOneOf(allowed, item)) {
+      return {
+        ok: false,
+        error: usage(
+          `${optionName} contains unknown field ${JSON.stringify(item)}; allowed: ${allowed.join(", ")}`,
+          "query",
+        ),
+      };
+    }
+    validated.push(item);
+  }
+  return { ok: true, value: validated };
+};
+
+const parseProjection = <const F extends string>(
+  scanned: Scanned,
+  includeFlag: string,
+  excludeFlag: string,
+  allowed: readonly F[],
+):
+  | {
+      readonly ok: true;
+      readonly value:
+        | { readonly include: readonly F[] }
+        | { readonly exclude: readonly F[] }
+        | undefined;
+    }
+  | { readonly ok: false; readonly error: Invocation } => {
+  const rawInc = stringOption(scanned, includeFlag);
+  const rawExc = stringOption(scanned, excludeFlag);
+  if (rawInc !== undefined && rawExc !== undefined) {
+    return {
+      ok: false,
+      error: usage(
+        `${includeFlag} and ${excludeFlag} cannot both be given`,
+        "query",
+      ),
+    };
+  }
+  if (rawInc !== undefined) {
+    const parsed = parseCsvFields(rawInc, allowed, includeFlag);
+    return parsed.ok ? { ok: true, value: { include: parsed.value } } : parsed;
+  }
+  if (rawExc !== undefined) {
+    const parsed = parseCsvFields(rawExc, allowed, excludeFlag);
+    return parsed.ok ? { ok: true, value: { exclude: parsed.value } } : parsed;
+  }
+  return { ok: true, value: undefined };
+};
+
+const parseQuery = (scanned: Scanned, target: TargetOptions): Invocation => {
+  if (scanned.positionals.length > 0) {
+    return usage(
+      `query takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
+      "query",
+    );
+  }
+  const rawDepth = stringOption(scanned, "--depth");
+  if (rawDepth !== undefined && !isOneOf(DEPTHS, rawDepth)) {
+    return usage(
+      `--depth must be one of ${DEPTHS.join(", ")}, not ${JSON.stringify(rawDepth)}`,
+      "query",
+    );
+  }
+  const winProj = parseProjection<WindowField>(
+    scanned,
+    "--include-window-fields",
+    "--exclude-window-fields",
+    WINDOW_FIELDS,
   );
-};
+  if (!winProj.ok) return winProj.error;
+  const grpProj = parseProjection<GroupField>(
+    scanned,
+    "--include-group-fields",
+    "--exclude-group-fields",
+    GROUP_FIELDS,
+  );
+  if (!grpProj.ok) return grpProj.error;
+  const tabProj = parseProjection<TabField>(
+    scanned,
+    "--include-tab-fields",
+    "--exclude-tab-fields",
+    TAB_FIELDS,
+  );
+  if (!tabProj.ok) return tabProj.error;
 
-const stringOption = (scanned: Scanned, name: string): string | undefined => {
-  const value = scanned.options.get(name);
-  return typeof value === "string" ? value : undefined;
-};
-
-const flag = (scanned: Scanned, name: string): boolean =>
-  scanned.options.get(name) === true;
-
-const parseSet = (scanned: Scanned, target: TargetOptions): Invocation => {
-  const group = stringOption(scanned, "--group");
-  if (group === undefined) {
-    return usage("set needs --group <title>", "set");
+  const whereInline = stringOption(scanned, "--where");
+  const whereFrom = stringOption(scanned, "--where-from");
+  if (whereInline !== undefined && whereFrom !== undefined) {
+    return usage("--where and --where-from cannot both be given", "query");
   }
-  const color = stringOption(scanned, "--color");
-  if (color !== undefined && !isOneOf(COLORS, color)) {
-    return usage(
-      `--color must be one of ${COLORS.join(", ")}, not ${JSON.stringify(color)}`,
-      "set",
-    );
-  }
-  if (flag(scanned, "--status-page") && flag(scanned, "--no-status-page")) {
-    return usage(
-      "--status-page and --no-status-page cannot both be given",
-      "set",
-    );
-  }
-  const from = stringOption(scanned, "--urls-from");
-  if (from !== undefined && scanned.positionals.length > 0) {
-    return usage("give URLs as arguments or with --urls-from, not both", "set");
-  }
-  const statusPage = flag(scanned, "--status-page")
-    ? { statusPage: true }
-    : flag(scanned, "--no-status-page")
-      ? { statusPage: false }
-      : {};
+  const fields: QueryFields | undefined =
+    winProj.value !== undefined ||
+    grpProj.value !== undefined ||
+    tabProj.value !== undefined
+      ? {
+          ...(winProj.value === undefined ? {} : { window: winProj.value }),
+          ...(grpProj.value === undefined ? {} : { group: grpProj.value }),
+          ...(tabProj.value === undefined ? {} : { tab: tabProj.value }),
+        }
+      : undefined;
+  const where: WhereSource | undefined =
+    whereInline !== undefined
+      ? { kind: "inline", text: whereInline }
+      : whereFrom !== undefined
+        ? { kind: "file", path: whereFrom }
+        : undefined;
+  const meta = parseMeta(scanned);
   return {
     kind: "run",
     command: {
-      command: "set",
+      command: "query",
       ...target,
-      group,
-      ...(color === undefined ? {} : { color }),
-      createWindow: flag(scanned, "--create-window"),
-      ...statusPage,
-      urls:
-        from === undefined
-          ? { kind: "arguments", urls: scanned.positionals }
-          : { kind: "file", path: from },
+      ...(rawDepth === undefined ? {} : { depth: rawDepth }),
+      ...(fields === undefined ? {} : { fields }),
+      ...(where === undefined ? {} : { where }),
+      ...(flag(scanned, "--no-prune-empty") ? { pruneEmpty: false } : {}),
+      ...(meta === undefined ? {} : { meta }),
       json: flag(scanned, "--json"),
     },
+  };
+};
+
+const parseApply = (scanned: Scanned, target: TargetOptions): Invocation => {
+  if (scanned.positionals.length > 0) {
+    return usage(
+      `apply takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
+      "apply",
+    );
+  }
+  const from = stringOption(scanned, "--from");
+  if (from === undefined || from === "") {
+    return usage("apply needs --from <file>", "apply");
+  }
+  const rawMode = stringOption(scanned, "--mode");
+  if (rawMode !== undefined && !isOneOf(APPLY_MODES, rawMode)) {
+    return usage(
+      `--mode must be one of ${APPLY_MODES.join(", ")}, not ${JSON.stringify(rawMode)}`,
+      "apply",
+    );
+  }
+  const rawMismatch = stringOption(scanned, "--on-mismatch");
+  if (rawMismatch !== undefined && !isOneOf(MISMATCH_POLICIES, rawMismatch)) {
+    return usage(
+      `--on-mismatch must be one of ${MISMATCH_POLICIES.join(", ")}, not ${JSON.stringify(rawMismatch)}`,
+      "apply",
+    );
+  }
+  const meta = parseMeta(scanned);
+  return {
+    kind: "run",
+    command: {
+      command: "apply",
+      ...target,
+      from,
+      ...(rawMode === undefined ? {} : { mode: rawMode }),
+      ...(rawMismatch === undefined ? {} : { onMismatch: rawMismatch }),
+      dryRun: flag(scanned, "--dry-run"),
+      waitForLoad: flag(scanned, "--wait-for-load"),
+      ...(meta === undefined ? {} : { meta }),
+      json: flag(scanned, "--json"),
+    },
+  };
+};
+
+const parseStatus = (scanned: Scanned, target: TargetOptions): Invocation => {
+  if (scanned.positionals.length > 0) {
+    return usage(
+      `status takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
+      "status",
+    );
+  }
+  return {
+    kind: "run",
+    command: { command: "status", ...target, json: flag(scanned, "--json") },
   };
 };
 
@@ -514,16 +692,18 @@ const parseWake = (scanned: Scanned): Invocation => {
     );
   }
   const rawSettle = stringOption(scanned, "--settle");
-  let settle = SETTLE_SECONDS;
-  if (rawSettle !== undefined) {
-    const parsed = Number(rawSettle);
-    if (rawSettle.trim() === "" || !Number.isFinite(parsed) || parsed < 0) {
-      return usage(
-        `--settle must be a non-negative number, not ${JSON.stringify(rawSettle)}`,
-        "wake",
-      );
-    }
-    settle = parsed;
+  const parsedSettle =
+    rawSettle === undefined ? SETTLE_SECONDS : Number(rawSettle);
+  if (
+    rawSettle !== undefined &&
+    (rawSettle.trim() === "" ||
+      !Number.isFinite(parsedSettle) ||
+      parsedSettle < 0)
+  ) {
+    return usage(
+      `--settle must be a non-negative number, not ${JSON.stringify(rawSettle)}`,
+      "wake",
+    );
   }
   return {
     kind: "run",
@@ -531,8 +711,8 @@ const parseWake = (scanned: Scanned): Invocation => {
       command: "wake",
       options: {
         app,
-        mode: rawMode,
-        settle,
+        mode: rawMode as WakeMode,
+        settle: parsedSettle,
         neverUse: repeatedOption(scanned, "--never-use"),
       },
     },
@@ -572,16 +752,15 @@ const parseReviewQueue = (
     );
   }
   const rawChunkSize = stringOption(scanned, "--chunk-size");
-  let chunkSize = DEFAULT_CHUNK_SIZE;
-  if (rawChunkSize !== undefined) {
-    const parsedChunkSize = parsePositiveInt(rawChunkSize);
-    if (parsedChunkSize === null) {
-      return usage(
-        `--chunk-size must be a positive integer, not ${JSON.stringify(rawChunkSize)}`,
-        "review-queue",
-      );
-    }
-    chunkSize = parsedChunkSize;
+  const parsedChunk =
+    rawChunkSize === undefined
+      ? DEFAULT_CHUNK_SIZE
+      : parsePositiveInt(rawChunkSize);
+  if (parsedChunk === null) {
+    return usage(
+      `--chunk-size must be a positive integer, not ${JSON.stringify(rawChunkSize)}`,
+      "review-queue",
+    );
   }
   const rawFormat = stringOption(scanned, "--format");
   if (rawFormat !== undefined && !isOneOf(QUEUE_FORMATS, rawFormat)) {
@@ -606,10 +785,12 @@ const parseReviewQueue = (
       options: {
         ...target,
         ...(file === undefined ? {} : { file }),
-        chunkSize,
-        ...(rawFormat === undefined ? {} : { format: rawFormat }),
+        chunkSize: parsedChunk,
+        ...(rawFormat === undefined
+          ? {}
+          : { format: rawFormat as QueueFormat }),
         noFetch: flag(scanned, "--no-fetch"),
-        chunkMode: rawChunkMode,
+        chunkMode: rawChunkMode as ChunkMode,
         group: stringOption(scanned, "--group") ?? DEFAULT_GROUP,
         sound: stringOption(scanned, "--sound") ?? DEFAULT_SOUND,
         announceSound:
@@ -648,43 +829,9 @@ const withTarget =
     return target.ok ? parse(scanned, target.value) : target.error;
   };
 
-const parseGet = (scanned: Scanned, target: TargetOptions): Invocation => {
-  if (scanned.positionals.length > 0) {
-    return usage(
-      `get takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
-      "get",
-    );
-  }
-  const group = stringOption(scanned, "--group");
-  return group === undefined
-    ? usage("get needs --group <title>", "get")
-    : {
-        kind: "run",
-        command: {
-          command: "get",
-          ...target,
-          group,
-          json: flag(scanned, "--json"),
-        },
-      };
-};
-
-const parseStatus = (scanned: Scanned, target: TargetOptions): Invocation => {
-  if (scanned.positionals.length > 0) {
-    return usage(
-      `status takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
-      "status",
-    );
-  }
-  return {
-    kind: "run",
-    command: { command: "status", ...target, json: flag(scanned, "--json") },
-  };
-};
-
 const SUBCOMMAND_PARSERS: Readonly<Record<Subcommand, SubcommandParser>> = {
-  set: withTarget("set", parseSet),
-  get: withTarget("get", parseGet),
+  query: withTarget("query", parseQuery),
+  apply: withTarget("apply", parseApply),
   status: withTarget("status", parseStatus),
   install: parseSetup("install"),
   uninstall: parseSetup("uninstall"),
@@ -716,7 +863,6 @@ const formatList = (items: readonly string[]): string =>
 
 const COMMAND_NAMES = formatList(Object.keys(SUBCOMMANDS));
 
-/** What the command's arguments, without the program's path, ask for. */
 export const parseArguments = (args: readonly string[]): Invocation => {
   const [first, ...rest] = args;
   if (first === undefined) {
@@ -741,7 +887,6 @@ export const parseArguments = (args: readonly string[]): Invocation => {
   );
 };
 
-/** The lines a usage error prints on standard error. */
 export const usageText = (
   message: string,
   subcommand: Subcommand | null,

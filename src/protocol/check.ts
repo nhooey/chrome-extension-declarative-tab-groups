@@ -1,10 +1,20 @@
-// Checks of decoded JSON values, each naming the faulty field in its message.
+// Reusable Valibot schemas and Result adapters for protocol `2` validation.
+
+import * as v from "valibot";
 
 import { URL_PREFIXES } from "./constants.ts";
-import type { Result } from "./types.ts";
-
-/** Checks one JSON value found at `path`, such as `urls[2]` or `group.title`. */
-export type Check<T> = (value: unknown, path: string) => Result<T, string>;
+import { parseRule } from "./json-logic.ts";
+import {
+  type GroupId,
+  type SymbolicRef,
+  type TabId,
+  toGroupId,
+  toSymbolicRef,
+  toTabId,
+  toWindowId,
+  type WindowId,
+} from "./schema.ts";
+import type { FieldProjection, Result, RuleList } from "./types.ts";
 
 export type JsonObject = { readonly [key: string]: unknown };
 
@@ -44,11 +54,7 @@ export const quote = (text: string): string =>
       : text,
   );
 
-/**
- * A client's value, described for a message: a primitive as itself, a
- * string quoted and cut short, and an array or an object only by its kind,
- * so a deeply nested value is never serialised.
- */
+/** Describes a value concisely for protocol diagnostics without deep serialization. */
 export const describe = (value: unknown): string =>
   typeof value === "string"
     ? quote(value)
@@ -62,21 +68,12 @@ export const describe = (value: unknown): string =>
             ? "an array"
             : "an object";
 
-const field = (path: string, key: string): string =>
-  path === "" ? key : `${path}.${key}`;
-
-const includes = <T extends string>(
-  options: readonly T[],
-  value: string,
-): value is T => (options as readonly string[]).includes(value);
-
 /** A control character: U+0000 to U+001F, or U+007F. */
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** A control character or a space: U+0000 to U+0020, or U+007F. */
 const CONTROL_OR_SPACE = /[\u0000- \u007f]/;
 
-/** The text with only the ASCII letters A to Z lowered. */
 const asciiLowerCase = (text: string): string =>
   Array.from(text)
     .map((character) =>
@@ -86,163 +83,133 @@ const asciiLowerCase = (text: string): string =>
     )
     .join("");
 
-const failed = <T>(
-  result: Result<T, string>,
-): result is { readonly ok: false; readonly error: string } => !result.ok;
+export const countSchema = v.pipe(
+  v.number("must be a whole number of 0 or more"),
+  v.safeInteger("must be a whole number of 0 or more"),
+  v.minValue(0, "must be a whole number of 0 or more"),
+);
 
-export const anything: Check<unknown> = (value) => succeed(value);
+export const finiteNumberSchema = v.pipe(
+  v.number("must be a finite number"),
+  v.finite("must be a finite number"),
+);
 
-export const string: Check<string> = (value, path) =>
-  typeof value === "string"
-    ? succeed(value)
-    : fail(`field ${quote(path)} must be a string`);
+export const cleanStringSchema = v.pipe(
+  v.string("must be a string"),
+  v.check((s) => !CONTROL.test(s), "must not hold a control character"),
+);
 
-/**
- * A title: a string that is not empty after trimming and holds no control
- * character (U+0000 to U+001F, or U+007F); it is kept as given.
- */
-export const title: Check<string> = (value, path) =>
-  typeof value !== "string"
-    ? fail(`field ${quote(path)} must be a string`)
-    : value.trim() === ""
-      ? fail(`field ${quote(path)} must not be empty or only whitespace`)
-      : CONTROL.test(value)
-        ? fail(`field ${quote(path)} must not hold a control character`)
-        : succeed(value);
+export const boundedTextSchema = (maxLength: number) =>
+  v.pipe(
+    v.string("must be a string"),
+    v.check((s) => s.trim() !== "", "must not be empty or only whitespace"),
+    v.check((s) => !CONTROL.test(s), "must not hold a control character"),
+    v.maxLength(maxLength, `must be at most ${maxLength} characters`),
+  );
 
-export const boolean: Check<boolean> = (value, path) =>
-  typeof value === "boolean"
-    ? succeed(value)
-    : fail(`field ${quote(path)} must be true or false`);
+export const urlSchema = v.pipe(
+  v.string("must be a string"),
+  v.check(
+    (s) => !CONTROL_OR_SPACE.test(s),
+    "must not hold a space or control character",
+  ),
+  v.check((s) => !s.includes("\\"), "must not hold a backslash"),
+  v.check(
+    (s) =>
+      URL_PREFIXES.some(
+        (prefix) => asciiLowerCase(s.slice(0, prefix.length)) === prefix,
+      ),
+    `must begin with ${URL_PREFIXES.join(", ")}`,
+  ),
+  v.check((s) => URL.parse(s) !== null, "must be a URL"),
+);
 
-/** A whole number of 0 or more, such as a count or a Chrome window ID. */
-export const count: Check<number> = (value, path) =>
-  Number.isSafeInteger(value) && (value as number) >= 0
-    ? succeed(value as number)
-    : fail(`field ${quote(path)} must be a whole number of 0 or more`);
+const brandedSchema = <T>(
+  ctor: (value: unknown, path?: string) => Result<T, string>,
+  fallbackLabel: string,
+) =>
+  v.pipe(
+    v.unknown(),
+    v.rawTransform<unknown, T>(({ dataset, addIssue, NEVER }) => {
+      const checked = ctor(dataset.value, fallbackLabel);
+      if (!checked.ok) {
+        addIssue({ message: checked.error });
+        return NEVER;
+      }
+      return checked.value;
+    }),
+  );
 
-export const literal =
-  <const T extends string | number | boolean>(expected: T): Check<T> =>
-  (value, path) =>
-    value === expected
-      ? succeed(expected)
-      : fail(`field ${quote(path)} must be ${JSON.stringify(expected)}`);
+export const windowIdSchema = brandedSchema<WindowId>(toWindowId, "windowId");
+export const groupIdSchema = brandedSchema<GroupId>(toGroupId, "groupId");
+export const tabIdSchema = brandedSchema<TabId>(toTabId, "tabId");
+export const symbolicRefSchema = brandedSchema<SymbolicRef>(
+  toSymbolicRef,
+  "ref",
+);
 
-export const oneOf =
-  <const T extends string>(options: readonly T[]): Check<T> =>
-  (value, path) =>
-    typeof value === "string" && includes(options, value)
-      ? succeed(value)
-      : fail(`field ${quote(path)} must be one of ${options.join(", ")}`);
-
-/**
- * A URL kept as given: it holds no character at or below U+0020, no U+007F
- * and no backslash, begins with one of `URL_PREFIXES` in any ASCII case,
- * and parses. The text checks come first because `URL` forgives what they
- * reject, such as surrounding spaces, a newline or `https:\\host`. `URL` is
- * the WHATWG global that both Node and a service worker have.
- */
-export const url: Check<string> = (value, path) =>
-  typeof value !== "string"
-    ? fail(`field ${quote(path)} must be a string`)
-    : CONTROL_OR_SPACE.test(value)
-      ? fail(`field ${quote(path)} must not hold a space or control character`)
-      : value.includes("\\")
-        ? fail(`field ${quote(path)} must not hold a backslash`)
-        : !URL_PREFIXES.some(
-              (prefix) =>
-                asciiLowerCase(value.slice(0, prefix.length)) === prefix,
-            )
-          ? fail(
-              `field ${quote(path)} must begin with ${URL_PREFIXES.join(", ")}`,
-            )
-          : URL.parse(value) === null
-            ? fail(`field ${quote(path)} must be a URL`)
-            : succeed(value);
-
-export const arrayOf =
-  <T>(item: Check<T>): Check<readonly T[]> =>
-  (value, path) => {
-    if (!Array.isArray(value)) {
-      return fail(`field ${quote(path)} must be an array`);
+/** Accepts either a single JsonLogic rule or an array of rules, normalized to a `RuleList`. */
+export const ruleListSchema = v.pipe(
+  v.unknown(),
+  v.rawTransform<unknown, RuleList>(({ dataset, addIssue, NEVER }) => {
+    const raw = dataset.value;
+    if (Array.isArray(raw)) {
+      const out = [];
+      for (let i = 0; i < raw.length; i += 1) {
+        const parsed = parseRule(raw[i], `[${i}]`);
+        if (!parsed.ok) {
+          addIssue({ message: parsed.error });
+          return NEVER;
+        }
+        out.push(parsed.value);
+      }
+      return out;
     }
-    const check = (element: unknown, index: number): Result<T, string> =>
-      item(element, `${path}[${index}]`);
-    // Stops at the first faulty element, so a long bad array builds no
-    // list of messages; only a valid array is checked a second time, to
-    // collect its values.
-    const faulty = value.findIndex(
-      (element: unknown, index) => !check(element, index).ok,
-    );
-    if (faulty !== -1) {
-      const result = check(value[faulty], faulty);
-      return result.ok ? succeed([result.value]) : result;
+    const single = parseRule(raw, "rule");
+    if (!single.ok) {
+      addIssue({ message: single.error });
+      return NEVER;
     }
-    return succeed(
-      value.flatMap((element: unknown, index) => {
-        const result = check(element, index);
-        return result.ok ? [result.value] : [];
-      }),
-    );
-  };
+    return [single.value];
+  }),
+);
 
-type Shape = { readonly [key: string]: Check<unknown> };
-
-type Checked<S extends Shape> = {
-  readonly [K in keyof S]: S[K] extends Check<infer T> ? T : never;
+/** Mutually exclusive `{ include: F[] }` or `{ exclude: F[] }` field projection schema. */
+export const fieldProjectionSchema = <const F extends string>(
+  allowed: readonly F[],
+) => {
+  const fields = v.array(v.picklist(allowed));
+  return v.union(
+    [v.strictObject({ include: fields }), v.strictObject({ exclude: fields })],
+    'must specify either "include" or "exclude" (not both)',
+  ) as v.GenericSchema<unknown, FieldProjection<F>>;
 };
 
-export type Shaped<R extends Shape, O extends Shape> = Checked<R> &
-  Partial<Checked<O>>;
-
-/**
- * An object with exactly the `required` fields and any of the `optional`
- * ones. Faults are reported in this order: an unknown field, a missing
- * field, then each field's own check in the order the shapes list them.
- * Every lookup is of own properties, so `__proto__` or `toString` is an
- * unknown field like any other.
- */
-export const object =
-  <R extends Shape, O extends Shape = Record<never, never>>(
-    required: R,
-    optional?: O,
-  ): Check<Shaped<R, O>> =>
-  (value, path) => {
-    if (!isJsonObject(value)) {
-      return fail(`field ${quote(path)} must be a JSON object`);
+/** Runs a Valibot schema and formats the first validation issue with its dot path. */
+export const parseWith = <T>(
+  schema: v.GenericSchema<unknown, T>,
+  value: unknown,
+): Result<T, string> => {
+  const result = v.safeParse(schema, value);
+  if (result.success) {
+    return succeed(result.output);
+  }
+  const issue = result.issues[0];
+  if (issue === undefined) {
+    return fail("invalid value");
+  }
+  const dotPath = v.getDotPath(issue);
+  if (dotPath !== null && dotPath !== "") {
+    if (issue.received === "undefined") {
+      return fail(`missing field ${quote(dotPath)}`);
     }
-    const optionalShape: Shape = optional ?? {};
-    const unknownKey = Object.keys(value).find(
-      (key) =>
-        !Object.hasOwn(required, key) && !Object.hasOwn(optionalShape, key),
-    );
-    if (unknownKey !== undefined) {
-      return fail(`unknown field ${quote(field(path, unknownKey))}`);
+    if (issue.expected === "never") {
+      return fail(`unknown field ${quote(dotPath)}`);
     }
-    const missingKey = Object.keys(required).find(
-      (key) => !Object.hasOwn(value, key),
-    );
-    if (missingKey !== undefined) {
-      return fail(`missing field ${quote(field(path, missingKey))}`);
-    }
-    const checks = [
-      ...Object.entries(required),
-      ...Object.entries(optionalShape).filter(([key]) =>
-        Object.hasOwn(value, key),
-      ),
-    ];
-    const results = checks.map(
-      ([key, check]) =>
-        [key, check(own(value, key), field(path, key))] as const,
-    );
-    const firstFailure = results.map(([, result]) => result).find(failed);
-    return firstFailure !== undefined
-      ? firstFailure
-      : succeed(
-          Object.fromEntries(
-            results.flatMap(([key, result]) =>
-              result.ok ? [[key, result.value]] : [],
-            ),
-          ) as Shaped<R, O>,
-        );
-  };
+  }
+  return fail(
+    dotPath === null || dotPath === "" || issue.message.includes(`"${dotPath}"`)
+      ? issue.message
+      : `field ${quote(dotPath)}: ${issue.message}`,
+  );
+};
