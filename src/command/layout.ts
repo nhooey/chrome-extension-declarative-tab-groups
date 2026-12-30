@@ -1,12 +1,12 @@
 // Where the package's files lie, relative to its root, and where they are
 // linked for a user: Google Chrome's native-messaging folder, relative to
 // the home folder, and the extension's stable path, relative to the data
-// folder. Kept in `layout.json`, which the Home Manager module reads too.
+// folder. Kept in `spec/layout.json`, which the Home Manager module reads too.
 // Pure.
 
 import { EXTENSION_ORIGIN } from "../host/guard.ts";
 import { NATIVE_HOST_NAME } from "../extension/identity.ts";
-import layout from "./layout.json" with { type: "json" };
+import layout from "../../spec/layout.json" with { type: "json" };
 
 /** Each installed file's path under the package's root. */
 export const PACKAGE_LAYOUT = layout.package;

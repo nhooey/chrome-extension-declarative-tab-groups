@@ -1,0 +1,175 @@
+{
+  "cases": [
+    {
+      "name": "summarize meta query response",
+      "op": "summarize-query",
+      "input": {
+        "request": { "protocol": 2, "command": "query", "depth": "meta" },
+        "response": {
+          "protocol": 2,
+          "ok": true,
+          "command": "query",
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" }
+        }
+      },
+      "expected": {
+        "headline": "query (meta) · Google Chrome 131.0.0.0",
+        "status": "ok",
+        "counts": {},
+        "affectedTabs": []
+      }
+    },
+    {
+      "name": "summarize tabs query counts",
+      "op": "summarize-query",
+      "input": {
+        "request": { "protocol": 2, "command": "query", "depth": "tabs" },
+        "response": {
+          "protocol": 2,
+          "ok": true,
+          "command": "query",
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "windows": [
+            {
+              "id": 1,
+              "items": [
+                {
+                  "kind": "group",
+                  "id": 5,
+                  "tabs": [{ "id": 10 }, { "id": 11 }]
+                },
+                { "kind": "tab", "id": 12 }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "headline": "query (tabs) · 1 window, 1 group, 3 tabs",
+        "status": "ok",
+        "counts": { "windows": 1, "groups": 1, "tabs": 3 },
+        "affectedTabs": []
+      }
+    },
+    {
+      "name": "summarize dry-run apply response",
+      "op": "summarize-apply",
+      "input": {
+        "request": {
+          "protocol": 2,
+          "command": "apply",
+          "dryRun": true,
+          "changes": []
+        },
+        "response": {
+          "protocol": 2,
+          "ok": true,
+          "command": "apply",
+          "dryRun": true,
+          "applied": [{ "index": 0, "kind": "tab", "id": 10 }],
+          "unchanged": [{ "index": 1, "kind": "tab", "id": 11 }],
+          "skipped": [],
+          "failed": [],
+          "loading": 0
+        },
+        "affectedTabs": []
+      },
+      "expected": {
+        "headline": "apply (dry-run) · would apply 1, 1 unchanged",
+        "status": "dry-run",
+        "counts": { "applied": 1, "unchanged": 1, "skipped": 0, "failed": 0 },
+        "affectedTabs": []
+      }
+    },
+    {
+      "name": "append-history prepends newest and caps ring buffer",
+      "op": "append-history",
+      "input": {
+        "existing": [
+          {
+            "id": "old-1",
+            "at": 2,
+            "durationMs": 5,
+            "source": "console",
+            "request": { "protocol": 2, "command": "query", "depth": "meta" },
+            "responsePreview": {},
+            "responseTruncated": false,
+            "summary": {
+              "headline": "old-1",
+              "status": "ok",
+              "counts": {},
+              "affectedTabs": []
+            }
+          },
+          {
+            "id": "old-2",
+            "at": 1,
+            "durationMs": 5,
+            "source": "console",
+            "request": { "protocol": 2, "command": "query", "depth": "meta" },
+            "responsePreview": {},
+            "responseTruncated": false,
+            "summary": {
+              "headline": "old-2",
+              "status": "ok",
+              "counts": {},
+              "affectedTabs": []
+            }
+          }
+        ],
+        "entry": {
+          "id": "new-1",
+          "at": 3,
+          "durationMs": 4,
+          "source": "native-host",
+          "request": { "protocol": 2, "command": "query", "depth": "meta" },
+          "responsePreview": {},
+          "responseTruncated": false,
+          "summary": {
+            "headline": "new-1",
+            "status": "ok",
+            "counts": {},
+            "affectedTabs": []
+          }
+        },
+        "maxEntries": 2
+      },
+      "expected": [
+        {
+          "id": "new-1",
+          "at": 3,
+          "durationMs": 4,
+          "source": "native-host",
+          "request": { "protocol": 2, "command": "query", "depth": "meta" },
+          "responsePreview": {},
+          "responseTruncated": false,
+          "summary": {
+            "headline": "new-1",
+            "status": "ok",
+            "counts": {},
+            "affectedTabs": []
+          }
+        },
+        {
+          "id": "old-1",
+          "at": 2,
+          "durationMs": 5,
+          "source": "console",
+          "request": { "protocol": 2, "command": "query", "depth": "meta" },
+          "responsePreview": {},
+          "responseTruncated": false,
+          "summary": {
+            "headline": "old-1",
+            "status": "ok",
+            "counts": {},
+            "affectedTabs": []
+          }
+        }
+      ]
+    }
+  ]
+}

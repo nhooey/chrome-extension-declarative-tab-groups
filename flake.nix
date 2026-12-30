@@ -72,7 +72,7 @@
               fileset = lib.fileset.unions [
                 ./package.json
                 ./package-lock.json
-                ./public
+                ./spec
                 ./tsconfig.base.json
                 ./scripts
                 ./src

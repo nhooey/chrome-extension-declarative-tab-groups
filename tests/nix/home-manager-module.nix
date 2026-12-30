@@ -10,7 +10,7 @@
   package,
 }:
 let
-  identity = lib.importJSON ../../src/extension/identity.json;
+  identity = lib.importJSON ../../spec/identity.json;
   manifestFile = "${identity.nativeHostName}.json";
 
   # Home Manager's options, as far as the module sets them.

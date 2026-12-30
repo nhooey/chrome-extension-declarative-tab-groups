@@ -46,6 +46,7 @@
           fileset = lib.fileset.unions [
             ../package.json
             ../scripts/check-host-manifest.ts
+            ../spec
             ../src
           ];
         };
@@ -63,7 +64,7 @@
               ../package.json
               ../tsconfig.json
               ../tsconfig.base.json
-              ../public
+              ../spec
               ../scripts
               ../src
               ../tests

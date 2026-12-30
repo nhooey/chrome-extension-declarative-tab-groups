@@ -1,0 +1,122 @@
+{
+  "cases": [
+    {
+      "name": "plan orders decision before review and separates finished items",
+      "op": "reconcile-review-queue",
+      "input": {
+        "action": "plan",
+        "size": 5,
+        "items": [
+          {
+            "kind": ":review",
+            "topic": "alpha",
+            "url": "https://github.com/owner/repo/pull/1"
+          },
+          {
+            "kind": ":decision",
+            "topic": "beta",
+            "url": "https://github.com/owner/repo/issues/2"
+          },
+          {
+            "kind": "merge",
+            "topic": "done-topic",
+            "url": "https://github.com/owner/repo/pull/3",
+            "state": "MERGED"
+          }
+        ]
+      },
+      "expected": {
+        "chunks": [
+          {
+            "chunk": 1,
+            "topic": "mixed",
+            "items": [
+              {
+                "kind": "decision",
+                "topic": "beta",
+                "url": "https://github.com/owner/repo/issues/2"
+              },
+              {
+                "kind": "review",
+                "topic": "alpha",
+                "url": "https://github.com/owner/repo/pull/1"
+              }
+            ]
+          }
+        ],
+        "finished": [
+          {
+            "kind": "merge",
+            "topic": "done-topic",
+            "url": "https://github.com/owner/repo/pull/3",
+            "state": "MERGED"
+          }
+        ]
+      }
+    },
+    {
+      "name": "needs-set returns false when group matches target order",
+      "op": "reconcile-review-queue",
+      "input": {
+        "action": "needs-set",
+        "pages": ["https://github.com/owner/repo/pull/1"],
+        "targetUrls": ["https://github.com/owner/repo/pull/1"]
+      },
+      "expected": false
+    },
+    {
+      "name": "needs-set returns true when URLs differ",
+      "op": "reconcile-review-queue",
+      "input": {
+        "action": "needs-set",
+        "pages": ["https://github.com/owner/repo/pull/1"],
+        "targetUrls": ["https://github.com/owner/repo/pull/2"]
+      },
+      "expected": true
+    },
+    {
+      "name": "problems flags invalid kind and URL",
+      "op": "reconcile-review-queue",
+      "input": {
+        "action": "problems",
+        "items": [
+          {
+            "kind": "unknown",
+            "topic": "t",
+            "url": "javascript:void(0)"
+          }
+        ]
+      },
+      "expected": [
+        "item 1: :kind must be one of decision, draft, merge, report, review",
+        "item 1: :url must be an http or https URL with no space"
+      ]
+    },
+    {
+      "name": "extract-named-group returns matching group id and URLs",
+      "op": "reconcile-review-queue",
+      "input": {
+        "action": "extract-named-group",
+        "title": "Review",
+        "data": {
+          "windows": [
+            {
+              "items": [
+                {
+                  "kind": "group",
+                  "id": 9,
+                  "title": "Review",
+                  "tabs": [{ "url": "https://github.com/owner/repo/pull/1" }]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "groupId": 9,
+        "pages": ["https://github.com/owner/repo/pull/1"]
+      }
+    }
+  ]
+}

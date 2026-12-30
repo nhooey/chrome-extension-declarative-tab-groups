@@ -1,0 +1,117 @@
+{
+  "protocolVersion": 2,
+  "maxRequestLineBytes": 1000000,
+  "commands": ["query", "apply"],
+  "errorCodes": [
+    "invalid-request",
+    "unsupported-protocol",
+    "precondition-failed",
+    "ambiguous-browser",
+    "busy",
+    "not-connected",
+    "unsupported-browser",
+    "internal"
+  ],
+  "colors": [
+    "grey",
+    "blue",
+    "red",
+    "yellow",
+    "green",
+    "pink",
+    "purple",
+    "cyan",
+    "orange"
+  ],
+  "urlPrefixes": ["http://", "https://", "file://"],
+  "refusals": ["unsupported-browser", "socket-in-use"],
+  "depths": ["meta", "windows", "groups", "tabs"],
+  "applyModes": ["patch", "replace"],
+  "mismatchPolicies": ["abort", "skip"],
+  "nodeKinds": ["window", "group", "tab"],
+  "formStates": ["clean", "unsubmitted", "unchecked"],
+  "tabStatuses": ["loading", "complete", "unloaded"],
+  "skipReasons": [
+    "gone",
+    "active",
+    "already-discarded",
+    "unsubmitted-form",
+    "precondition-failed",
+    "no-window",
+    "busy"
+  ],
+  "fields": {
+    "window": [
+      "kind",
+      "id",
+      "focused",
+      "activeTabId",
+      "groupCount",
+      "tabCount",
+      "items"
+    ],
+    "group": [
+      "kind",
+      "id",
+      "windowId",
+      "title",
+      "color",
+      "collapsed",
+      "tabCount",
+      "tabs"
+    ],
+    "tab": [
+      "kind",
+      "id",
+      "windowId",
+      "groupId",
+      "index",
+      "url",
+      "pendingUrl",
+      "title",
+      "active",
+      "pinned",
+      "discarded",
+      "frozen",
+      "autoDiscardable",
+      "audible",
+      "muted",
+      "status",
+      "lastAccessed",
+      "form"
+    ]
+  },
+  "mutableFields": {
+    "group": ["title", "color", "collapsed", "tabs"],
+    "tab": [
+      "url",
+      "windowId",
+      "groupId",
+      "index",
+      "pinned",
+      "discarded",
+      "autoDiscardable",
+      "muted"
+    ]
+  },
+  "clearableDefaults": {
+    "group": {
+      "title": "",
+      "color": "grey",
+      "collapsed": false,
+      "tabs": []
+    },
+    "tab": {
+      "groupId": null,
+      "pinned": false,
+      "autoDiscardable": true,
+      "muted": false
+    }
+  },
+  "limits": {
+    "metaCallerMaxLength": 64,
+    "metaReasonMaxLength": 256,
+    "symbolicRefMaxLength": 64
+  },
+  "symbolicRefPattern": "^\\$[A-Za-z0-9_-]{1,63}$"
+}

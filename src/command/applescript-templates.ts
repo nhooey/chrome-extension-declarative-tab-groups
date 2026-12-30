@@ -1,4 +1,4 @@
-// Standalone AppleScript templates, read from `src/command/applescript/` when
+// Standalone AppleScript templates, read from `spec/applescript/` when
 // running from source and inlined at bundle time by `scripts/build.ts`.
 
 import { readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ export type ApplescriptName = keyof typeof APPLESCRIPT_FILES;
 
 const loadTemplate = (file: string): string =>
   readFileSync(
-    new URL(`./applescript/${file}`, import.meta.url),
+    new URL(`../../spec/applescript/${file}`, import.meta.url),
     "utf8",
   ).trimEnd();
 

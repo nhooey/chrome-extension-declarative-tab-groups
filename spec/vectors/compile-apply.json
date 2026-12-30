@@ -1,0 +1,369 @@
+{
+  "cases": [
+    {
+      "name": "abort when require rule fails",
+      "op": "compile-apply",
+      "input": {
+        "fileAccessAllowed": false,
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 0,
+              "tabCount": 1,
+              "items": [
+                {
+                  "kind": "tab",
+                  "id": 10,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 0,
+                  "url": "https://example.com",
+                  "pendingUrl": null,
+                  "title": "Example",
+                  "active": true,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 900
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "protocol": 2,
+          "command": "apply",
+          "require": { "===": [{ "var": "windows.0.tabCount" }, 2] },
+          "changes": [{ "kind": "tab", "id": 10, "to": { "muted": true } }]
+        }
+      },
+      "expected": {
+        "kind": "aborted",
+        "failure": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "precondition-failed",
+            "message": "1 precondition failed; aborted with zero mutations",
+            "mismatches": [
+              {
+                "scope": "require",
+                "index": 0,
+                "reason": "precondition-failed",
+                "message": "require rule #0 evaluated to false",
+                "failedRuleIndex": 0
+              }
+            ]
+          }
+        },
+        "affectedTabs": [
+          {
+            "id": 10,
+            "title": "Example",
+            "url": "https://example.com",
+            "action": "updated",
+            "transitions": ["muted: false → true"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject file URL when file access disallowed",
+      "op": "compile-apply",
+      "input": {
+        "fileAccessAllowed": false,
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": []
+        },
+        "request": {
+          "protocol": 2,
+          "command": "apply",
+          "changes": [{ "kind": "tab", "to": { "url": "file:///tmp/a.html" } }]
+        }
+      },
+      "expected": {
+        "kind": "aborted",
+        "failure": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "request contains a file:// URL, and the extension's \"Allow access to file URLs\" setting is off"
+          }
+        },
+        "affectedTabs": []
+      }
+    },
+    {
+      "name": "replace mode clears omitted tab defaults and orders discard last",
+      "op": "compile-apply",
+      "input": {
+        "fileAccessAllowed": false,
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 0,
+              "tabCount": 2,
+              "items": [
+                {
+                  "kind": "tab",
+                  "id": 10,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 0,
+                  "url": "https://active.example",
+                  "pendingUrl": null,
+                  "title": "Active",
+                  "active": true,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 950
+                },
+                {
+                  "kind": "tab",
+                  "id": 11,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 1,
+                  "url": "https://idle.example",
+                  "pendingUrl": null,
+                  "title": "Idle",
+                  "active": false,
+                  "pinned": true,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": false,
+                  "audible": false,
+                  "muted": true,
+                  "status": "complete",
+                  "lastAccessed": 100,
+                  "form": "clean"
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "protocol": 2,
+          "command": "apply",
+          "mode": "replace",
+          "changes": [
+            { "kind": "tab", "id": 11, "to": { "discarded": true } },
+            { "kind": "tab", "id": 10, "to": { "muted": true } }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "execute",
+        "steps": [
+          {
+            "kind": "update-tab",
+            "changeIndex": 0,
+            "tab": { "kind": "id", "id": 11 },
+            "properties": {
+              "pinned": false,
+              "autoDiscardable": true,
+              "muted": false
+            }
+          },
+          {
+            "kind": "update-tab",
+            "changeIndex": 1,
+            "tab": { "kind": "id", "id": 10 },
+            "properties": { "muted": true }
+          },
+          {
+            "kind": "discard-tab",
+            "changeIndex": 0,
+            "tab": { "kind": "id", "id": 11 }
+          }
+        ],
+        "plannedApplied": [
+          {
+            "index": 0,
+            "kind": "tab",
+            "id": 11,
+            "detail": "pinned: true → false; autoDiscardable: false → true; muted: true → false; discarded: false → true"
+          },
+          {
+            "index": 1,
+            "kind": "tab",
+            "id": 10,
+            "detail": "muted: false → true"
+          }
+        ],
+        "unchanged": [],
+        "skipped": [],
+        "affectedTabs": [
+          {
+            "id": 11,
+            "title": "Idle",
+            "url": "https://idle.example",
+            "action": "updated",
+            "transitions": [
+              "pinned: true → false",
+              "autoDiscardable: false → true",
+              "muted: true → false",
+              "discarded: false → true"
+            ]
+          },
+          {
+            "id": 10,
+            "title": "Active",
+            "url": "https://active.example",
+            "action": "updated",
+            "transitions": ["muted: false → true"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "skip unsubmitted form and active tab when onMismatch is skip",
+      "op": "compile-apply",
+      "input": {
+        "fileAccessAllowed": false,
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 0,
+              "tabCount": 2,
+              "items": [
+                {
+                  "kind": "tab",
+                  "id": 10,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 0,
+                  "url": "https://active.example",
+                  "pendingUrl": null,
+                  "title": "Active",
+                  "active": true,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 950
+                },
+                {
+                  "kind": "tab",
+                  "id": 11,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 1,
+                  "url": "https://form.example",
+                  "pendingUrl": null,
+                  "title": "Draft",
+                  "active": false,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 100,
+                  "form": "unsubmitted"
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "protocol": 2,
+          "command": "apply",
+          "dryRun": true,
+          "onMismatch": "skip",
+          "changes": [
+            { "kind": "tab", "id": 10, "to": { "discarded": true } },
+            { "kind": "tab", "id": 11, "to": { "discarded": true } }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "dry-run",
+        "response": {
+          "protocol": 2,
+          "ok": true,
+          "command": "apply",
+          "dryRun": true,
+          "applied": [],
+          "unchanged": [],
+          "skipped": [
+            {
+              "index": 0,
+              "kind": "tab",
+              "id": 10,
+              "reason": "active",
+              "message": "tab 10 is the active tab of window 1 and cannot be discarded"
+            },
+            {
+              "index": 1,
+              "kind": "tab",
+              "id": 11,
+              "reason": "unsubmitted-form",
+              "message": "tab 11 holds an unsubmitted form"
+            }
+          ],
+          "failed": [],
+          "loading": 0
+        },
+        "affectedTabs": [
+          {
+            "id": 10,
+            "title": "Active",
+            "url": "https://active.example",
+            "action": "skipped",
+            "reason": "active tab"
+          },
+          {
+            "id": 11,
+            "title": "Draft",
+            "url": "https://form.example",
+            "action": "skipped",
+            "reason": "unsubmitted form"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -8,7 +8,7 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
 - `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: development-only `flake-parts` partition (`devshell`, `nix-dev-modules`, `treefmt-nix`), devShells (`default` and `analysis`), formatter, and checks.
 - `scripts/run-npm-script.sh`: build command for checks that run an npm script.
 - `scripts/check-programs.sh`: build command for the `programs` check, verifying `--help`, `--version`, `scripts/check-host-manifest.ts`, `install --dry-run` on macOS, and host refusal (`unsupported-browser`) outside Chrome and Brave.
-- `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, installing the command and symlinks through `home.file` using `src/command/layout.json` and `src/extension/identity.json`.
+- `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, installing the command and symlinks through `home.file` using `spec/layout.json` and `spec/identity.json`.
 - `tests/nix/home-manager-module.nix`: `home-manager-module` check evaluating the Home Manager module with `lib.evalModules`.
 - `package.json`, `package-lock.json`: Node package written in TypeScript that Node runs by stripping types; all dependencies are `devDependencies` (TypeScript, Node/Chrome types, `esbuild`, `valibot` for protocol validation, plus `preact`, `bulma`, `codemirror`/`@codemirror/*`, `pretty-ms`, and `shell-quote` bundled strictly into `console.js`/`console.css`).
 - `tsconfig.base.json` and per-target projects enforcing strict API boundaries:
@@ -20,13 +20,18 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
 - `scripts/build.ts`: `buildExtension` (unpacked extension: `manifest.json`, `service-worker.js`, `console.html`, `console.css`, `console.js`) and `buildPrograms` (single-file `.mjs` CLI and native host).
 - `scripts/package.ts`: `layOutPackage`, assembling the Nix package layout and host manifest.
 - `scripts/check-host-manifest.ts`: `hostManifestProblems` and `packageProblems`.
-- `public/`: static unpacked extension assets:
-  - `manifest.json`: Manifest V3 manifest (`incognito: "not_allowed"`, fixed RSA public `key`, `action`, `storage`, `alarms`, `nativeMessaging`, `scripting`, `tabGroups`, `tabs`).
-  - `console.html`: toolbar-opened command console document loading the esbuild-bundled `console.css` and `console.js`.
+- `spec/`: shared language-agnostic registries, static extension assets, AppleScript templates, and canonical test vectors:
+  - `identity.json`: `nativeHostName` and fixed `extensionId`.
+  - `layout.json`: package install paths and macOS browser native-messaging host directories.
+  - `protocol-schema.json`: protocol `2` version, commands, error codes, refusals, colors, depths, modes, mismatch policies, node kinds, form states, tab statuses, skip reasons, field registries, mutable fields, clearable defaults, and length limits.
+  - `public/manifest.json`: Manifest V3 manifest (`incognito: "not_allowed"`, fixed RSA public `key`, `action`, `storage`, `alarms`, `nativeMessaging`, `scripting`, `tabGroups`, `tabs`).
+  - `public/console.html`: toolbar-opened command console document loading the esbuild-bundled `console.css` and `console.js`.
+  - `applescript/*.applescript`: standalone AppleScript templates loaded from source and inlined at bundle time.
+  - `vectors/*.json`: canonical JSON input/output vectors verified against pure core modules.
 - `src/protocol/`: pure functional protocol `2` module shared by the extension, console, host, and CLI (`constants.ts`, `schema.ts`, `json-logic.ts`, `types.ts`, Valibot schemas in `check.ts`/`request.ts`/`response.ts`/`envelope.ts`, `line.ts`, `index.ts`).
-- `tests/unit/protocol/`: protocol unit tests including `docs.test.ts` validating every fenced `json` example in `docs/protocol.md`.
+- `tests/unit/protocol/`: protocol unit tests including `docs.test.ts` validating every fenced `json` example in `docs/protocol.md`, `spec-parity.test.ts` checking `spec/protocol-schema.json`, and `vectors.test.ts` executing `spec/vectors/*.json`.
 - `src/extension/`: extension service worker modules (only `background.ts` reads the `chrome` global; everything else takes narrowed Chrome interfaces for deterministic unit tests):
-  - `identity.ts`, `identity.json`: `NATIVE_HOST_NAME`, `EXTENSION_ID`, `extensionIdFromKey`.
+  - `identity.ts`: `NATIVE_HOST_NAME`, `EXTENSION_ID`, `extensionIdFromKey`.
   - `browser.ts`: `supportedBrand`, `isSupportedBrowser`, `browserVersion`, `browserInfo`.
   - `tab-strip.ts`: narrowed `TabStrip` interface (`windows.getAll`, `windows.create` with `focused: false` only, `tabs.create` with `active: false` only, `tabs.update` excluding `active`/`highlighted`, `tabs.move`, `tabs.group`, `tabs.ungroup`, `tabs.remove`, `tabs.discard`, `tabGroups.*`, `scripting.executeScript` for `hasUnsubmittedForm`), `Clock`, `within`, and `Edge`.
   - `state.ts` and `read-state.ts`: canonical `BrowserState` snapshot and `observeBrowser` (with `metaOnly` fast path and selective form checking).
@@ -41,7 +46,7 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
   - `model.ts` and `actions.ts`: pure filtering, search, native `Intl.RelativeTimeFormat` / `pretty-ms` formatting, dry-run derivation, `shell-quote` CLI rendering, JSONL export, templates, and node snippet builders.
   - `console.css`, `css.d.ts`, `editor.tsx`, `feed.tsx`, `tree.tsx`, `main.tsx`: minimal CodeMirror height CSS layered over `bulma/css/bulma.min.css`, Preact components, and Chrome edge wiring.
 - `src/host/`: native-messaging host (`frame.ts`, `lines.ts`, `socket-path.ts`, `guard.ts`, `router.ts`, `claim.ts`, `host.ts`, `main.ts`).
-- `src/command/`: `declarative-tab-groups` CLI (`arguments.ts`, `discover.ts`, `help.ts`, `output.ts`, `run.ts`, `main.ts`, `version.ts`, `layout.json`, `layout.ts`, `install-plan.ts`, `install.ts`, `applescript.ts`, `applescript-templates.ts`, `applescript/*.applescript`, `which.ts`, `focus.ts`, `edn.ts`, `review-queue-core.ts`, `review-queue.ts`).
+- `src/command/`: `declarative-tab-groups` CLI (`arguments.ts`, `discover.ts`, `help.ts`, `output.ts`, `run.ts`, `main.ts`, `version.ts`, `layout.ts`, `install-plan.ts`, `install.ts`, `applescript.ts`, `applescript-templates.ts`, `which.ts`, `focus.ts`, `edn.ts`, `review-queue-core.ts`, `review-queue.ts`).
 - `tests/`: unit tests under `tests/unit/{protocol,extension,console,host,command}/`, end-to-end process tests under `tests/e2e/`, Nix module checks under `tests/nix/`, helpers under `tests/helpers/`, and fixtures under `tests/fixtures/`.
 - `docs/`: `protocol.md` (protocol `2` reference validated by `docs.test.ts`) and `checks-by-hand.md` (live browser verification checklist).
 - `plans/`: declarative plan graph files validated by `plans check --strict`.

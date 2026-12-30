@@ -14,7 +14,7 @@ import {
 const readJson = (path: string): { readonly [key: string]: unknown } =>
   JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 
-const manifest = readJson("../../../public/manifest.json");
+const manifest = readJson("../../../spec/public/manifest.json");
 const packageJson = readJson("../../../package.json");
 
 describe("manifest.json", () => {
