@@ -1,17 +1,32 @@
-// Compiles `impl/cherry/src/` `.cljs` sources and `.mjs` resource bridges
-// into `dist/cherry/` via `cherry compile`, keeping `stdout` clean for
+// Compiles `impl/cherry/src/` `.cljs` sources, `.mjs` resource bridges, and
+// Squint-compiled `impl/shared/form_check.cljs` (`elide-imports: true`) into
+// `dist/cherry/` via `cherry compile`, keeping `stdout` clean for
 // NDJSON/native-messaging harnesses.
 
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { compileString as compileSquintString } from "squint-cljs";
 
 export const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 export const CHERRY_SRC_DIR = join(REPO_ROOT, "impl", "cherry", "src");
+export const SHARED_FORM_CHECK = join(
+  REPO_ROOT,
+  "impl",
+  "shared",
+  "form_check.cljs",
+);
 export const SHARED_ESM_DIR = join(REPO_ROOT, "dist", "cherry", "esm");
-const CHERRY_CLI = join(REPO_ROOT, "node_modules", "cherry-cljs", "node_cli.js");
+const CHERRY_CLI = join(
+  REPO_ROOT,
+  "node_modules",
+  "cherry-cljs",
+  "node_cli.js",
+);
 
 const latestMtimeMs = async (dir) => {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -31,6 +46,34 @@ const latestMtimeMs = async (dir) => {
     }
   }
   return latest;
+};
+
+export const latestCherrySourceMtimeMs = async () => {
+  const [cherryMtime, formCheckStat] = await Promise.all([
+    latestMtimeMs(CHERRY_SRC_DIR),
+    stat(SHARED_FORM_CHECK),
+  ]);
+  return Math.max(cherryMtime, formCheckStat.mtimeMs);
+};
+
+export const compileSquintFormCheckTo = async (outFile) => {
+  const cljsSource = await readFile(SHARED_FORM_CHECK, "utf8");
+  const compiledJs = compileSquintString(cljsSource, {
+    "elide-imports": true,
+  });
+  assert.equal(
+    compiledJs.includes("squint"),
+    false,
+    "Squint form_check output must contain zero squint runtime references",
+  );
+  assert.equal(
+    /^\s*import\s/m.test(compiledJs),
+    false,
+    "Squint form_check output must contain zero import statements",
+  );
+  await mkdir(dirname(outFile), { recursive: true });
+  await writeFile(outFile, compiledJs, "utf8");
+  return outFile;
 };
 
 export const compileCherryTo = async (outDir) => {
@@ -63,12 +106,15 @@ export const compileCherryTo = async (outDir) => {
       },
     );
   });
+  await compileSquintFormCheckTo(
+    join(outDir, "dtg", "extension", "form_check_squint.mjs"),
+  );
   return outDir;
 };
 
 export const ensureCherryCompiled = async () => {
   const stampPath = join(SHARED_ESM_DIR, ".stamp");
-  const srcLatest = await latestMtimeMs(CHERRY_SRC_DIR);
+  const srcLatest = await latestCherrySourceMtimeMs();
   const stampStat = await stat(stampPath).catch(() => null);
   if (stampStat !== null && stampStat.mtimeMs >= srcLatest) {
     return SHARED_ESM_DIR;

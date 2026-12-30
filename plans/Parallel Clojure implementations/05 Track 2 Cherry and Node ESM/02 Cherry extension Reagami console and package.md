@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - cherry-core-host-and-cli-on-node
   - shadow-cljs-extension-replicant-console-and-squint-form-check
