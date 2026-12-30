@@ -79,13 +79,31 @@
           inherit script;
         } (builtins.readFile ../scripts/run-npm-script.sh);
 
+      # Static clj-kondo lint and custom never-focus / CHROME_EDGES hook tests.
+      kondo = pkgs.runCommand "declarative-tab-groups-kondo" {
+        nativeBuildInputs = [
+          babashka
+          pkgs.clj-kondo
+        ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../deps.edn
+            ../bb.edn
+            ../.clj-kondo
+            ../conformance
+            ../impl/clj
+          ];
+        };
+      } ''bb --config /dev/null -cp "$src/impl/clj/test" -m dtg.never-focus-test "$src" && touch "$out"'';
+
       # Reusable offline Babashka conformance check for any track package.
       mkConformanceCheck =
         {
           name,
           pkg,
           hostTestCmd,
-          evalTrack,
+          evalTracks,
         }:
         pkgs.runCommand "declarative-tab-groups-conformance-${name}" {
           nativeBuildInputs = [
@@ -99,13 +117,15 @@
               ../spec
               ../conformance
               ../impl/ts
+              ../impl/clj/src
               ../docs/protocol.md
               ../README.md
             ];
           };
           package = pkg;
           nodeModules = "${nodeModules}/node_modules";
-          inherit cljCache hostTestCmd evalTrack;
+          evalTracks = lib.concatStringsSep "\n" evalTracks;
+          inherit cljCache hostTestCmd;
         } (builtins.readFile ../scripts/check-conformance.sh);
     in
     {
@@ -162,12 +182,15 @@
       };
 
       checks = {
-        inherit package programs;
+        inherit kondo package programs;
         conformance-ts = mkConformanceCheck {
           name = "ts";
           pkg = package;
           hostTestCmd = "node impl/ts/tests/helpers/launch-host.ts";
-          evalTrack = "ts=node impl/ts/scripts/eval-core.ts";
+          evalTracks = [
+            "ts=node impl/ts/scripts/eval-core.ts"
+            "clj=bb --config /dev/null -cp @CLJ_EVAL_CP@ -m dtg.eval-core"
+          ];
         };
         typecheck = npmCheck "typecheck" "typecheck";
         tests = npmCheck "tests" "test";

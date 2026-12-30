@@ -1,11 +1,12 @@
-{:paths ["spec"]
+{:paths ["spec" "impl/clj/src"]
  :deps {org.clojure/clojure {:mvn/version "1.12.0"}
+        org.clojure/data.json {:mvn/version "2.5.2"}
         metosin/malli {:mvn/version "0.20.4"}}
  :aliases
  {:dev {:extra-deps {nrepl/nrepl {:mvn/version "1.8.0"}
                      cider/cider-nrepl {:mvn/version "0.55.5"}
                      com.bhauman/rebel-readline {:mvn/version "0.2.0"}}}
-  :test {:extra-paths ["conformance/src"]
+  :test {:extra-paths ["impl/clj/test" "conformance/src"]
          :extra-deps {org.clojure/test.check {:mvn/version "1.1.3"}
                       lambdaisland/kaocha {:mvn/version "1.91.1392"}
                       lambdaisland/kaocha-junit-xml {:mvn/version "1.17.101"}}}

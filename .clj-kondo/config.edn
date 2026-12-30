@@ -1,0 +1,52 @@
+{:linters {:dtg/chrome-global {:level :error}
+           :dtg/never-focus {:level :error}}
+ :config-in-ns {dtg.fixtures.kondo.negative.bad-chrome-ref {:linters {:dtg/chrome-global {:level :off}}}
+                dtg.fixtures.kondo.negative.bad-focus-active {:linters {:dtg/never-focus {:level :off}}}
+                dtg.fixtures.kondo.negative.bad-focus-highlighted {:linters {:dtg/never-focus {:level :off}}}
+                dtg.fixtures.kondo.negative.bad-focus-window {:linters {:dtg/never-focus {:level :off}}}}
+ :hooks {:analyze-call {cljs.core/def hooks.dtg.never-focus/check-form
+                        cljs.core/defn hooks.dtg.never-focus/check-form
+                        cljs.core/defn- hooks.dtg.never-focus/check-form
+                        cljs.core/defonce hooks.dtg.never-focus/check-form
+                        cljs.core/fn hooks.dtg.never-focus/check-form
+                        cljs.core/let hooks.dtg.never-focus/check-form
+                        cljs.core/do hooks.dtg.never-focus/check-form
+                        cljs.core/when hooks.dtg.never-focus/check-form
+                        cljs.core/when-not hooks.dtg.never-focus/check-form
+                        cljs.core/when-let hooks.dtg.never-focus/check-form
+                        cljs.core/when-some hooks.dtg.never-focus/check-form
+                        cljs.core/if hooks.dtg.never-focus/check-form
+                        cljs.core/if-not hooks.dtg.never-focus/check-form
+                        cljs.core/if-let hooks.dtg.never-focus/check-form
+                        cljs.core/if-some hooks.dtg.never-focus/check-form
+                        cljs.core/cond hooks.dtg.never-focus/check-form
+                        cljs.core/case hooks.dtg.never-focus/check-form
+                        cljs.core/.. hooks.dtg.never-focus/check-form
+                        cljs.core/doto hooks.dtg.never-focus/check-form
+                        cljs.core/-> hooks.dtg.never-focus/check-form
+                        cljs.core/->> hooks.dtg.never-focus/check-form
+                        cljs.core/some-> hooks.dtg.never-focus/check-form
+                        cljs.core/some->> hooks.dtg.never-focus/check-form
+                        clojure.core/def hooks.dtg.never-focus/check-form
+                        clojure.core/defn hooks.dtg.never-focus/check-form
+                        clojure.core/defn- hooks.dtg.never-focus/check-form
+                        clojure.core/defonce hooks.dtg.never-focus/check-form
+                        clojure.core/fn hooks.dtg.never-focus/check-form
+                        clojure.core/let hooks.dtg.never-focus/check-form
+                        clojure.core/do hooks.dtg.never-focus/check-form
+                        clojure.core/when hooks.dtg.never-focus/check-form
+                        clojure.core/when-not hooks.dtg.never-focus/check-form
+                        clojure.core/when-let hooks.dtg.never-focus/check-form
+                        clojure.core/when-some hooks.dtg.never-focus/check-form
+                        clojure.core/if hooks.dtg.never-focus/check-form
+                        clojure.core/if-not hooks.dtg.never-focus/check-form
+                        clojure.core/if-let hooks.dtg.never-focus/check-form
+                        clojure.core/if-some hooks.dtg.never-focus/check-form
+                        clojure.core/cond hooks.dtg.never-focus/check-form
+                        clojure.core/case hooks.dtg.never-focus/check-form
+                        clojure.core/.. hooks.dtg.never-focus/check-form
+                        clojure.core/doto hooks.dtg.never-focus/check-form
+                        clojure.core/-> hooks.dtg.never-focus/check-form
+                        clojure.core/->> hooks.dtg.never-focus/check-form
+                        clojure.core/some-> hooks.dtg.never-focus/check-form
+                        clojure.core/some->> hooks.dtg.never-focus/check-form}}}

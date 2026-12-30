@@ -20,7 +20,7 @@
                :suite "all"
                :trials 200}]
     (if (empty? xs)
-      opts
+      (update opts :eval-tracks #(if (seq %) % cfg/default-eval-tracks))
       (let [[flag val & more] xs]
         (case flag
           "--package-dir" (recur more (assoc opts :package-dir val))
