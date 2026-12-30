@@ -17,3 +17,14 @@ node_modules/
 /.claude/skills/
 
 /.envrc.local
+
+# Worktree-local Clojure/ClojureScript REPL, cache, and IDE state.
+/.nrepl-port
+/.bb-nrepl-port
+/.bb-nrepl.pid
+/.cherry-nrepl-port
+/.cherry-nrepl.pid
+/.shadow-cljs/
+/.cpcache/
+/.clj-kondo/.cache/
+/nix-jdk

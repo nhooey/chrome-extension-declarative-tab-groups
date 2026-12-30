@@ -18,9 +18,12 @@
       ...
     }:
     let
-      # The one Node: the package and its npm dependencies are built with
-      # it, and the dev shell and the checks run it.
+      # Shared toolchains pinned once across checks, analysis, and devShell.
       nodejs = pkgs.nodejs_26;
+      pinnedJdk = pkgs.jdk21_headless;
+      clojure = pkgs.clojure.override { jdk = pinnedJdk; };
+      babashka = pkgs.babashka;
+      depsLockPkg = inputs.clj-nix.packages.${system}.deps-lock;
 
       package = self.packages.${system}.default;
 
@@ -37,7 +40,7 @@
       nodeModules = pkgs.importNpmLock.buildNodeModules (npmLock // { inherit nodejs; });
 
       # Runs the installed command and host on the flake's Node, and
-      # checks the host's manifest with scripts/check-host-manifest.ts.
+      # checks the host's manifest with impl/ts/scripts/check-host-manifest.ts.
       programs = pkgs.runCommand "declarative-tab-groups-programs" {
         inherit package;
         nativeBuildInputs = [ nodejs ];
@@ -74,13 +77,33 @@
         } (builtins.readFile ../scripts/run-npm-script.sh);
     in
     {
+      clojureRepl = {
+        enable = true;
+        clojurePackage = clojure;
+        aliases = "-M:dev:test";
+        junit = {
+          enable = true;
+          aliases = "-M:test:kaocha";
+          projectName = "declarative-tab-groups";
+        };
+      };
+
       nixDevModules = {
         analysisShell = {
           enable = true;
           name = "declarative-tab-groups-analysis";
-          languages = [ "typescript" ];
-          extraPackages = [ nodejs ];
+          languages = [
+            "clojure"
+            "typescript"
+          ];
+          extraPackages = [
+            nodejs
+            clojure
+            babashka
+          ];
         };
+
+        devFlakeInputShadowing.enable = true;
 
         treefmtPresets = {
           enable = true;
@@ -96,11 +119,15 @@
         };
       };
 
-      treefmt.settings.global.excludes = [
-        ".agents/**" # installed third-party skills, not ours to reformat
-        ".claude/**"
-        "package-lock.json" # npm's output, kept as npm writes it
-      ];
+      treefmt = {
+        programs.cljfmt.enable = true;
+        settings.global.excludes = [
+          ".agents/**" # installed third-party skills, not ours to reformat
+          ".claude/**"
+          "deps-lock.json" # clj-nix output, kept as deps-lock writes it
+          "package-lock.json" # npm's output, kept as npm writes it
+        ];
+      };
 
       checks = {
         inherit package programs;
@@ -115,8 +142,45 @@
       devshells.default = {
         name = "chrome-extension-declarative-tab-groups";
         motd = "Entered chrome-extension-declarative-tab-groups (run 'menu' for commands).";
-        packages = [ nodejs ];
+        packages = [
+          nodejs
+          pinnedJdk
+          babashka
+          pkgs.git
+          pkgs.jq
+          pkgs.tree
+          depsLockPkg
+        ];
+        devshell.startup.link-jdk.text = ''
+          ln -sfn ${pinnedJdk} "$PRJ_ROOT/nix-jdk"
+        '';
         commands = [
+          # build
+          {
+            category = "build";
+            name = "build-cherry";
+            help = "Build the Cherry track package";
+            command = ''exec "$PRJ_ROOT/scripts/dev/build-track.sh" cherry "$@"'';
+          }
+          {
+            category = "build";
+            name = "build-clj";
+            help = "Build the Clojure/Babashka track package";
+            command = ''exec "$PRJ_ROOT/scripts/dev/build-track.sh" clj "$@"'';
+          }
+          {
+            category = "build";
+            name = "build-clj-native";
+            help = "Build the GraalVM native Clojure track package";
+            command = ''exec "$PRJ_ROOT/scripts/dev/build-track.sh" clj-native "$@"'';
+          }
+          {
+            category = "build";
+            name = "build-ts";
+            help = "Build the TypeScript track extension and programs";
+            command = ''exec "$PRJ_ROOT/scripts/dev/build-track.sh" ts "$@"'';
+          }
+
           # dev
           {
             category = "dev";
@@ -126,15 +190,59 @@
           }
           {
             category = "dev";
+            name = "conformance";
+            help = "Run conformance suite across tracks";
+            command = ''exec "$PRJ_ROOT/scripts/dev/conformance.sh" "$@"'';
+          }
+          {
+            category = "dev";
             name = "fmt";
             help = "Format the repository";
             command = "nix fmt";
           }
           {
             category = "dev";
+            name = "lint";
+            help = "Run TypeScript typecheck and clj-kondo checks";
+            command = ''exec "$PRJ_ROOT/scripts/dev/lint.sh" "$@"'';
+          }
+          {
+            category = "dev";
+            name = "update-deps";
+            help = "Regenerate deps-lock.json and package-lock.json";
+            command = ''NIX_STORE_DIR=${builtins.storeDir} exec "$PRJ_ROOT/scripts/dev/update-deps.sh" "$@"'';
+          }
+          {
+            category = "dev";
             name = "update-flake";
             help = "Update flake inputs";
             command = "nix flake update";
+          }
+
+          # repl
+          {
+            category = "repl";
+            name = "repl-bb";
+            help = "Start worktree-local Babashka nREPL server on 127.0.0.1:0";
+            command = ''exec "$PRJ_ROOT/scripts/dev/repl-bb.sh" "$@"'';
+          }
+          {
+            category = "repl";
+            name = "repl-cherry";
+            help = "Start worktree-local Cherry nREPL server on 127.0.0.1:0";
+            command = ''exec "$PRJ_ROOT/scripts/dev/repl-cherry.sh" "$@"'';
+          }
+          {
+            category = "repl";
+            name = "repl-cljs";
+            help = "Start worktree-local shadow-cljs watch and console harness";
+            command = ''exec "$PRJ_ROOT/scripts/dev/repl-cljs.sh" "$@"'';
+          }
+          {
+            category = "repl";
+            name = "repl-stop";
+            help = "Stop worktree-local REPL servers and remove port files";
+            command = ''exec "$PRJ_ROOT/scripts/dev/repl-stop.sh" "$@"'';
           }
         ];
       };

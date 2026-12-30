@@ -1,0 +1,2 @@
+{:paths ["spec" "conformance/src" "conformance/test"]
+ :deps {org.clojure/test.check {:mvn/version "1.1.3"}}}
