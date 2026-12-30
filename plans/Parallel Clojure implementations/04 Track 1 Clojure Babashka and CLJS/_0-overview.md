@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - portable-cljc-core-and-kondo-guards
   - babashka-and-graalvm-host-and-cli

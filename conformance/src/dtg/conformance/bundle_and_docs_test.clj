@@ -74,22 +74,67 @@
       (is (nil? (re-find #"https?://" console-css))))))
 
 (deftest form-check-vm-isolation-test
-  (let [fc-path (cfg/repo-file "impl/ts/src/extension/form-check.ts")
-        script (str "import vm from 'node:vm';"
+  (let [fc-ts-path (cfg/repo-file "impl/ts/src/extension/form-check.ts")
+        fc-cljs-path (cfg/repo-file "impl/shared/form_check.cljs")
+        sw-path (str (fs/path (cfg/package-ext-dir) "service-worker.js"))
+        mk-win-js (str "const mkWin = (dirty) => ({"
+                       "  document: {"
+                       "    querySelectorAll: (sel) => sel === '*' ? [] : (dirty ? [{ localName: 'input', type: 'text', multiple: false, readOnly: false, value: 'draft', defaultValue: '', checked: false, defaultChecked: false, files: null, matches: () => false, checkVisibility: () => true }] : []),"
+                       "    createElement: () => ({ type: 'text', multiple: false, value: '' }),"
+                       "    createEvent: () => ({ type: '', cancelable: false, defaultPrevented: false, returnValue: '', initEvent(t, _b, c) { this.type = t; this.cancelable = c; }, preventDefault() { this.defaultPrevented = this.cancelable; } })"
+                       "  },"
+                       "  navigator: { userActivation: { hasBeenActive: true } },"
+                       "  dispatchEvent: () => true"
+                       "});"
+                       "const checkFn = (fn) => {"
+                       "  assert.equal(typeof fn, 'function');"
+                       "  assert.equal(vm.runInNewContext('(' + fn + ')()', mkWin(true)), true);"
+                       "  assert.equal(vm.runInNewContext('(' + fn + ')()', mkWin(false)), false);"
+                       "};")
+        script (str "import fs from 'node:fs';"
+                    "import os from 'node:os';"
+                    "import path from 'node:path';"
+                    "import { pathToFileURL } from 'node:url';"
+                    "import vm from 'node:vm';"
                     "import assert from 'node:assert/strict';"
-                    "import { hasUnsubmittedForm } from " (pr-str (str "file://" (fs/absolutize fc-path))) ";"
-                    "const mkWin = (dirty) => ({"
-                    "  document: {"
-                    "    querySelectorAll: (sel) => sel === '*' ? [] : (dirty ? [{ localName: 'input', type: 'text', multiple: false, readOnly: false, value: 'draft', defaultValue: '', checked: false, defaultChecked: false, files: null, matches: () => false, checkVisibility: () => true }] : []),"
-                    "    createElement: () => ({ type: 'text', multiple: false, value: '' }),"
-                    "    createEvent: () => ({ type: '', cancelable: false, defaultPrevented: false, returnValue: '', initEvent(t, _b, c) { this.type = t; this.cancelable = c; }, preventDefault() { this.defaultPrevented = this.cancelable; } })"
-                    "  },"
-                    "  navigator: { userActivation: { hasBeenActive: true } },"
-                    "  dispatchEvent: () => true"
+                    "import { hasUnsubmittedForm as tsFormCheck } from " (pr-str (str "file://" (fs/absolutize fc-ts-path))) ";"
+                    mk-win-js
+                    "checkFn(tsFormCheck);"
+                    (when (fs/exists? fc-cljs-path)
+                      (str "const { compileString } = await import('squint-cljs');"
+                           "const cljsSrc = fs.readFileSync(" (pr-str (str (fs/absolutize fc-cljs-path))) ", 'utf8');"
+                           "const squintJs = compileString(cljsSrc, { 'elide-imports': true });"
+                           "assert.equal(squintJs.includes('squint'), false);"
+                           "assert.equal(/^\\s*import\\s/m.test(squintJs), false);"
+                           "const tmpFile = path.join(os.tmpdir(), `dtg-fc-${process.pid}.mjs`);"
+                           "fs.writeFileSync(tmpFile, squintJs, 'utf8');"
+                           "try {"
+                           "  const squintMod = await import(pathToFileURL(tmpFile).href);"
+                           "  checkFn(squintMod.hasUnsubmittedForm);"
+                           "} finally { fs.rmSync(tmpFile, { force: true }); }"))
+                    "let injectedFn = null;"
+                    "let onConsoleMsg = null;"
+                    "const noop = { addListener: () => {} };"
+                    "Object.defineProperty(globalThis, 'navigator', {"
+                    "  configurable: true,"
+                    "  value: { userAgentData: { brands: [{ brand: 'Google Chrome', version: '126' }], getHighEntropyValues: async () => ({}) } }"
                     "});"
-                    "assert.equal(vm.runInNewContext('(' + hasUnsubmittedForm + ')()', mkWin(true)), true);"
-                    "assert.equal(vm.runInNewContext('(' + hasUnsubmittedForm + ')()', mkWin(false)), false);")
-        res (p/shell {:out :string :err :string :continue true} "node" "--input-type=module" "-e" script)]
+                    "globalThis.chrome = {"
+                    "  runtime: { id: 'ext', lastError: null, connectNative: () => ({ postMessage: () => {}, disconnect: () => {}, onMessage: noop, onDisconnect: noop }), getManifest: () => ({ version: '0.2.0' }), getURL: (p) => p, onStartup: noop, onInstalled: noop, onMessage: { addListener: (fn) => { onConsoleMsg = fn; } } },"
+                    "  alarms: { create: async () => {}, clear: async () => true, onAlarm: noop },"
+                    "  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: noop },"
+                    "  action: { onClicked: noop },"
+                    "  windows: { getAll: async () => [{ id: 1, focused: true, tabs: [{ id: 10, index: 0, windowId: 1, groupId: -1, url: 'https://example.com/', title: 'Ex', status: 'complete', active: false, pinned: false, discarded: false, autoDiscardable: true }] }], getLastFocused: async () => ({ id: 1, focused: true }), create: async () => undefined },"
+                    "  tabGroups: { query: async () => [], update: async () => ({}) },"
+                    "  tabs: { get: async () => ({ id: 10, status: 'complete' }), create: async () => ({ id: 11 }), update: async () => ({ id: 10 }), move: async () => ({}), group: async () => 1, ungroup: async () => {}, discard: async () => ({ id: 10 }), remove: async () => {} },"
+                    "  scripting: { executeScript: async (inj) => { injectedFn = inj.func; return [{ result: false }]; } },"
+                    "  extension: { isAllowedFileSchemeAccess: async () => true }"
+                    "};"
+                    "await import(pathToFileURL(" (pr-str (str (fs/absolutize sw-path))) ").href);"
+                    "await new Promise((res) => onConsoleMsg({ type: 'execute', request: { protocol: 2, command: 'query', depth: 'tabs', fields: { tab: { include: ['id', 'form'] } } } }, { id: 'ext' }, res));"
+                    "checkFn(injectedFn);")
+        res (p/shell {:out :string :err :string :continue true :dir (cfg/repo-root)}
+                     "node" "--input-type=module" "-e" script)]
     (is (= 0 (:exit res)) (:err res))))
 
 (deftest docs-protocol-examples-test

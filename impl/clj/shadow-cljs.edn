@@ -1,0 +1,29 @@
+{:deps {:aliases [:cljs]}
+ :nrepl {:host "127.0.0.1"
+         :port 0}
+ :builds
+ {:service-worker
+  {:build-id :service-worker
+   :target :esm
+   :runtime :custom
+   :devtools {:enabled false}
+   :output-dir "dist/clj/shadow/service-worker"
+   :modules {:service-worker {:init-fn dtg.extension.background/init!}}
+   :js-options {:js-provider :shadow}
+   :release {:js-options {:js-provider :import}
+             :compiler-options {:optimizations :advanced
+                                :infer-externs :auto
+                                :externs ["impl/clj/externs/chrome_externs.js"]}}}
+  :console
+  {:build-id :console
+   :target :esm
+   :runtime :browser
+   :output-dir "dist/clj/dev-www"
+   :modules {:console {:init-fn dtg.console.main/init!}}
+   :devtools {:after-load dtg.console.main/after-load!}
+   :js-options {:js-provider :shadow}
+   :release {:output-dir "dist/clj/shadow/console"
+             :js-options {:js-provider :import}
+             :compiler-options {:optimizations :advanced
+                                :infer-externs :auto
+                                :externs ["impl/clj/externs/chrome_externs.js"]}}}}}

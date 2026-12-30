@@ -20,6 +20,16 @@ required_jars=(
   "$m2/borkdude/edamame/1.6.44/edamame-1.6.44.jar"
 )
 
+jvm_extra_jars=(
+  "$m2/org/clojure/clojure/1.12.0/clojure-1.12.0.jar"
+  "$m2/org/clojure/spec.alpha/0.5.238/spec.alpha-0.5.238.jar"
+  "$m2/org/clojure/core.specs.alpha/0.4.74/core.specs.alpha-0.4.74.jar"
+  "$m2/org/clojure/data.json/2.5.2/data.json-2.5.2.jar"
+  "$m2/org/babashka/cli/0.12.92/cli-0.12.92.jar"
+  "$m2/babashka/fs/0.5.35/fs-0.5.35.jar"
+  "$m2/babashka/process/0.6.27/process-0.6.27.jar"
+)
+
 jar_cp=""
 for jar in "${required_jars[@]}"; do
   if [ ! -f "$jar" ]; then
@@ -29,8 +39,22 @@ for jar in "${required_jars[@]}"; do
   jar_cp="${jar_cp:+$jar_cp:}$jar"
 done
 
+jvm_jar_cp="$jar_cp"
+for jar in "${jvm_extra_jars[@]}"; do
+  if [ ! -f "$jar" ]; then
+    echo "Missing required JVM jar in cljCache: $jar" >&2
+    exit 1
+  fi
+  jvm_jar_cp="${jvm_jar_cp:+$jvm_jar_cp:}$jar"
+done
+
 clj_eval_cp="$PWD/spec:$PWD/impl/clj/src:$jar_cp"
+clj_test_cp="$PWD/spec:$PWD/impl/clj/src:$PWD/impl/clj/resources:$PWD/impl/clj/test:$jar_cp"
+clj_jvm_test_cp="$PWD/spec:$PWD/impl/clj/src:$PWD/impl/clj/resources:$PWD/impl/clj/test:$jvm_jar_cp"
 runner_cp="$PWD/spec:$PWD/impl/clj/src:$PWD/conformance/src:$jar_cp"
+
+resolved_host_cmd="${hostTestCmd//@CLJ_TEST_CP@/$clj_test_cp}"
+resolved_host_cmd="${resolved_host_cmd//@CLJ_JVM_TEST_CP@/$clj_jvm_test_cp}"
 
 track_args=()
 while IFS= read -r raw_track; do
@@ -45,7 +69,7 @@ bb --config /dev/null \
   -m dtg.conformance.runner \
   --package-dir "$package" \
   --repo-root "$PWD" \
-  --host-test-cmd "$hostTestCmd" \
+  --host-test-cmd "$resolved_host_cmd" \
   "${track_args[@]}" \
   --suite all \
   --trials 200

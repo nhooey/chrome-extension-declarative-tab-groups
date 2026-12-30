@@ -28,7 +28,7 @@
      (apply sh/sh args))))
 
 (deftest repo-kondo-clean-test
-  (let [candidates ["deps.edn" "bb.edn" "conformance" "impl/clj" "impl/cherry"]
+  (let [candidates ["deps.edn" "bb.edn" "conformance" "impl/shared" "impl/clj" "impl/cherry"]
         targets (->> candidates
                      (map #(path %))
                      (filter #(.exists (io/file %)))
