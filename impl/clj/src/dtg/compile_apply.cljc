@@ -774,15 +774,20 @@
                                                (if (seq kept)
                                                  (str ", kept " (count kept))
                                                  "")))]
-                        (assoc empty-draft
-                               :main-steps main-steps
-                               :discard-steps discard-steps
-                               :opened-for-load opened-for-load
-                               :applied [{"index" index
-                                          "kind" "group"
-                                          "id" grp-id
-                                          "detail" (str/join "; " details)}]
-                               :affected-tabs affected-tabs)))))))))))))
+                        (if (and (empty? main-steps) (empty? discard-steps))
+                          (assoc empty-draft
+                                 :unchanged [{"index" index
+                                              "kind" "group"
+                                              "id" grp-id}])
+                          (assoc empty-draft
+                                 :main-steps main-steps
+                                 :discard-steps discard-steps
+                                 :opened-for-load opened-for-load
+                                 :applied [{"index" index
+                                            "kind" "group"
+                                            "id" grp-id
+                                            "detail" (str/join "; " details)}]
+                                 :affected-tabs affected-tabs))))))))))))))
 
 (defn- compile-window-change [state index change policy]
   (let [force? (true? (get change "force"))]
