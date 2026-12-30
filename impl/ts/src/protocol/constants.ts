@@ -1,7 +1,7 @@
 // Protocol `2` constants derived from the shared `spec/protocol-schema.json`
 // registry so TypeScript and peer implementations share one source of truth.
 
-import protocolSpec from "../../spec/protocol-schema.json" with { type: "json" };
+import protocolSpec from "../../../../spec/protocol-schema.json" with { type: "json" };
 
 /** The protocol this code speaks; a change that breaks a client raises it. */
 export type ProtocolVersion = 2;

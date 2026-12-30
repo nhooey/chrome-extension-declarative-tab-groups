@@ -7,9 +7,9 @@ import { describe, it } from "node:test";
 
 /** The files that decide where `install` and the module put links. */
 const FILES = [
-  "src/command/install.ts",
-  "src/command/install-plan.ts",
-  "src/command/layout.ts",
+  "impl/ts/src/command/install.ts",
+  "impl/ts/src/command/install-plan.ts",
+  "impl/ts/src/command/layout.ts",
   "spec/layout.json",
   "nix/modules/home-manager/default.nix",
 ] as const;
@@ -18,7 +18,7 @@ const OTHER_BROWSERS =
   /\b(?:Chromium|Microsoft Edge|Chrome Beta|Chrome Canary|Chrome Dev|Brave Beta|Brave Nightly|Arc|Vivaldi|Opera)\b/;
 
 const read = (path: string): string =>
-  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8");
 
 describe("the install code and the Home Manager module", () => {
   it("name no other browser", () => {

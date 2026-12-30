@@ -19,7 +19,7 @@ import {
 import { type Fence, fencedBlocks } from "../../helpers/markdown.ts";
 
 const markdown = readFileSync(
-  new URL("../../../docs/protocol.md", import.meta.url),
+  new URL("../../../../../docs/protocol.md", import.meta.url),
   "utf8",
 );
 

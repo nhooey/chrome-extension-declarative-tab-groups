@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - shared-spec-registries-and-templates
   - modularize-typescript-track-and-eval-shim

@@ -9,7 +9,7 @@ set -eu
 "$package/bin/declarative-tab-groups" --help >/dev/null
 "$package/bin/declarative-tab-groups" --version
 
-node "$src/scripts/check-host-manifest.ts" "$package"
+node "$src/impl/ts/scripts/check-host-manifest.ts" "$package"
 
 if [ "$(uname -s)" = Darwin ]; then
   HOME="$TMPDIR/home" XDG_DATA_HOME='' \

@@ -3,7 +3,7 @@
 // host's manifest names in `allowed_origins`. Both are kept in
 // `spec/identity.json`, which the Home Manager module reads too.
 
-import identity from "../../spec/identity.json" with { type: "json" };
+import identity from "../../../../spec/identity.json" with { type: "json" };
 
 /** The native-messaging host's name, as `chrome.runtime.connectNative` takes it. */
 export const NATIVE_HOST_NAME: string = identity.nativeHostName;

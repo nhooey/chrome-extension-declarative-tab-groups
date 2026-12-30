@@ -1,15 +1,13 @@
-// Executes every canonical vector in `spec/vectors/*.json` against the
-// TypeScript pure core modules to lock down cross-track parity.
+// Dev-only NDJSON harness exposing TypeScript pure core modules over
+// `stdin`/`stdout` for cross-track conformance and differential fuzzing.
 
-import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { createInterface } from "node:readline/promises";
 
 import {
   type HostInstance,
   type HostSelector,
   resolveTarget,
-} from "../../../src/command/discover.ts";
+} from "../src/command/discover.ts";
 import {
   extractNamedGroup,
   needsSet,
@@ -18,30 +16,27 @@ import {
   problems,
   type QueueItem,
   type TabGroupData,
-} from "../../../src/command/review-queue-core.ts";
-import { compileApply } from "../../../src/extension/compile-apply.ts";
+} from "../src/command/review-queue-core.ts";
+import { compileApply } from "../src/extension/compile-apply.ts";
 import {
   type ConnectionEvent,
   type ConnectionState,
   transition as connectionTransition,
-} from "../../../src/extension/connection.ts";
+} from "../src/extension/connection.ts";
 import {
   appendHistory,
   type AffectedTabDiff,
   type HistoryEntry,
   summarizeApply,
   summarizeQuery,
-} from "../../../src/extension/history.ts";
-import {
-  evaluateQuery,
-  queryNeedsForms,
-} from "../../../src/extension/query.ts";
-import { type BrowserState, indexById } from "../../../src/extension/state.ts";
+} from "../src/extension/history.ts";
+import { evaluateQuery, queryNeedsForms } from "../src/extension/query.ts";
+import { type BrowserState, indexById } from "../src/extension/state.ts";
 import {
   route,
   type RouterEvent,
   type RouterState,
-} from "../../../src/host/router.ts";
+} from "../src/host/router.ts";
 import {
   type ApplyRequest,
   evalRule,
@@ -54,18 +49,7 @@ import {
   validateRequest,
   validateResponse,
   type WindowNode,
-} from "../../../src/protocol/index.ts";
-
-type VectorCase = {
-  readonly name: string;
-  readonly op: string;
-  readonly input: unknown;
-  readonly expected: unknown;
-};
-
-type VectorFile = {
-  readonly cases: readonly VectorCase[];
-};
+} from "../src/protocol/index.ts";
 
 type RawBrowserState = Omit<BrowserState, "byId"> & {
   readonly windows: readonly WindowNode[];
@@ -142,7 +126,16 @@ const serializeRouterState = (state: RouterState): RawRouterState => ({
   stopped: state.stopped,
 });
 
-const runOp = (op: string, input: unknown): unknown => {
+const requireValidRequest = (request: unknown): QueryRequest | ApplyRequest => {
+  const checked = validateRequest(request);
+  if (!checked.ok) {
+    throw new Error(`invalid request: ${checked.error.error.message}`);
+  }
+  return checked.value;
+};
+
+/** Pure dispatcher for every `spec/vectors/*.json` and differential op. */
+export const dispatchEvalOp = (op: string, input: unknown): unknown => {
   switch (op) {
     case "validate-request":
       return validateRequest(input);
@@ -160,24 +153,21 @@ const runOp = (op: string, input: unknown): unknown => {
         readonly data: unknown;
       };
       const parsed = parseRule(rule);
-      assert.equal(parsed.ok, true, parsed.ok ? "" : parsed.error);
+      if (!parsed.ok) {
+        throw new Error(`invalid rule: ${parsed.error}`);
+      }
       return evalRule(parsed.value, data);
     }
-    case "query-needs-forms": {
-      const checked = validateRequest(input);
-      assert.equal(checked.ok, true);
-      return queryNeedsForms(checked.value as QueryRequest);
-    }
+    case "query-needs-forms":
+      return queryNeedsForms(requireValidRequest(input) as QueryRequest);
     case "evaluate-query": {
       const { state, request } = input as {
         readonly state: RawBrowserState;
         readonly request: unknown;
       };
-      const checked = validateRequest(request);
-      assert.equal(checked.ok, true);
       return evaluateQuery(
         hydrateBrowserState(state),
-        checked.value as QueryRequest,
+        requireValidRequest(request) as QueryRequest,
       );
     }
     case "compile-apply": {
@@ -186,11 +176,9 @@ const runOp = (op: string, input: unknown): unknown => {
         readonly request: unknown;
         readonly fileAccessAllowed: boolean;
       };
-      const checked = validateRequest(request);
-      assert.equal(checked.ok, true);
       return compileApply(
         hydrateBrowserState(state),
-        checked.value as ApplyRequest,
+        requireValidRequest(request) as ApplyRequest,
         fileAccessAllowed,
       );
     }
@@ -285,29 +273,42 @@ const runOp = (op: string, input: unknown): unknown => {
       }
     }
     default:
-      throw new Error(`unknown vector op: ${op}`);
+      throw new Error(`unknown eval-core op: ${op}`);
   }
 };
 
-const vectorsDir = new URL("../../../spec/vectors/", import.meta.url);
-const vectorFiles = readdirSync(vectorsDir)
-  .filter((name) => name.endsWith(".json"))
-  .toSorted();
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-describe("spec/vectors conformance", () => {
-  for (const file of vectorFiles) {
-    const parsed = JSON.parse(
-      readFileSync(new URL(file, vectorsDir), "utf8"),
-    ) as VectorFile;
-    describe(file, () => {
-      for (const vector of parsed.cases) {
-        it(vector.name, () => {
-          const actual = JSON.parse(
-            JSON.stringify(runOp(vector.op, vector.input)),
-          ) as unknown;
-          assert.deepEqual(actual, vector.expected);
-        });
+const runStdio = async (): Promise<void> => {
+  const rl = createInterface({
+    input: process.stdin,
+    crlfDelay: Infinity,
+  });
+  for await (const rawLine of rl) {
+    const line = rawLine.trim();
+    if (line === "") {
+      continue;
+    }
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (!isRecord(parsed) || typeof parsed["op"] !== "string") {
+        process.stdout.write(
+          `${JSON.stringify({ ok: false, error: 'input line must be an object with string "op"' })}\n`,
+        );
+        continue;
       }
-    });
+      const result = dispatchEvalOp(parsed["op"], parsed["input"]);
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stdout.write(
+        `${JSON.stringify({ ok: false, error: message })}\n`,
+      );
+    }
   }
-});
+};
+
+if (import.meta.main) {
+  await runStdio();
+}

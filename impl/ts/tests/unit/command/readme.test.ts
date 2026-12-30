@@ -13,7 +13,7 @@ import { EXIT } from "../../../src/command/output.ts";
 import { fencedBlocks, tables } from "../../helpers/markdown.ts";
 
 const readme = readFileSync(
-  new URL("../../../README.md", import.meta.url),
+  new URL("../../../../../README.md", import.meta.url),
   "utf8",
 );
 
