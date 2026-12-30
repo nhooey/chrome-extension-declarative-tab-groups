@@ -45,11 +45,11 @@ Add the flake as an input, import its module, and enable it:
 ```
 
 The module installs the command in `home.packages` and creates the links through `home.file`.
-`programs.declarative-tab-groups.package` selects an alternate package build, and the module asserts that the system is macOS.
+`programs.declarative-tab-groups.package` selects an alternate package build (`.#ts`, `.#clj`, `.#clj-native`, or `.#cherry`; see [implementations](docs/implementations.md)), and the module asserts that the system is macOS.
 
 ### Without Home Manager
 
-Install the package into a Nix profile, preview what `install` will do, then run it:
+Install the package into a Nix profile (append `#clj`, `#clj-native`, or `#cherry` to select an alternate track), preview what `install` will do, then run it:
 
 ```sh
 nix profile install github:nhooey/chrome-extension-declarative-tab-groups
