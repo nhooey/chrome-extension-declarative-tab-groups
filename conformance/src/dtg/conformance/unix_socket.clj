@@ -2,10 +2,10 @@
   "AF_UNIX socket helpers for black-box CLI and native-host conformance tests."
   (:require [babashka.fs :as fs]
             [cheshire.core :as json])
-  (:import [java.io ByteArrayOutputStream]
+  (:import [java.io BufferedReader InputStreamReader]
            [java.net StandardProtocolFamily UnixDomainSocketAddress]
            [java.nio ByteBuffer]
-           [java.nio.channels ServerSocketChannel SocketChannel]
+           [java.nio.channels Channels ServerSocketChannel SocketChannel]
            [java.nio.charset StandardCharsets]
            [java.nio.file Files LinkOption Path]
            [java.nio.file.attribute FileAttribute]))
@@ -38,35 +38,9 @@
   (when-let [mode (unix-mode path)]
     (= (bit-and mode 0170000) 0140000)))
 
-(defn- read-line-from-channel
-  [^SocketChannel ch]
-  (let [buf (ByteBuffer/allocate 4096)
-        out (ByteArrayOutputStream.)]
-    (loop []
-      (.clear buf)
-      (let [n (.read ch buf)]
-        (cond
-          (neg? n)
-          (when (pos? (.size out))
-            (String. (.toByteArray out) StandardCharsets/UTF_8))
-
-          (zero? n)
-          (recur)
-
-          :else
-          (let [arr (.array buf)
-                idx (loop [i 0]
-                      (cond
-                        (>= i n) -1
-                        (= (aget arr i) (byte 10)) i
-                        :else (recur (inc i))))]
-            (if (>= idx 0)
-              (do
-                (.write out arr 0 idx)
-                (String. (.toByteArray out) StandardCharsets/UTF_8))
-              (do
-                (.write out arr 0 n)
-                (recur)))))))))
+(defn- channel-reader
+  ^BufferedReader [^SocketChannel ch]
+  (BufferedReader. (InputStreamReader. (Channels/newInputStream ch) StandardCharsets/UTF_8)))
 
 (defn- write-bytes-to-channel
   [^SocketChannel ch ^bytes bs]
@@ -85,12 +59,13 @@
   (let [addr (UnixDomainSocketAddress/of ^String socket-path)
         ch (SocketChannel/open StandardProtocolFamily/UNIX)]
     (.connect ch addr)
-    {:channel ch
-     :send-line (fn [s] (write-line-to-channel ch s))
-     :send-raw (fn [^bytes bs] (write-bytes-to-channel ch bs))
-     :read-line (fn [] (read-line-from-channel ch))
-     :shutdown-output (fn [] (.shutdownOutput ch))
-     :close (fn [] (.close ch))}))
+    (let [reader (channel-reader ch)]
+      {:channel ch
+       :send-line (fn [s] (write-line-to-channel ch s))
+       :send-raw (fn [^bytes bs] (write-bytes-to-channel ch bs))
+       :read-line (fn [] (.readLine reader))
+       :shutdown-output (fn [] (.shutdownOutput ch))
+       :close (fn [] (.close ch))})))
 
 (defn start-mock-server
   "Binds an AF_UNIX server serving newline-delimited JSON via handler-fn."
@@ -104,9 +79,10 @@
              (fn []
                (while @running
                  (try
-                   (let [client (.accept server)]
+                   (let [client (.accept server)
+                         reader (channel-reader client)]
                      (try
-                       (when-let [line (read-line-from-channel client)]
+                       (when-let [line (.readLine reader)]
                          (let [req (json/parse-string line false)
                                resp (handler-fn req)]
                            (when (some? resp)
