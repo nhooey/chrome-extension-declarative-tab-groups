@@ -98,7 +98,7 @@ if (import.meta.main) {
   const root = process.argv[2];
   const problems =
     root === undefined
-      ? ["usage: node scripts/check-host-manifest.ts <package>"]
+      ? ["usage: node impl/ts/scripts/check-host-manifest.ts <package>"]
       : await packageProblems(root);
   problems.forEach((problem) => console.error(problem));
   process.exitCode = problems.length === 0 ? 0 : 1;

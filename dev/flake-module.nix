@@ -45,9 +45,9 @@
           root = ../.;
           fileset = lib.fileset.unions [
             ../package.json
-            ../scripts/check-host-manifest.ts
             ../spec
-            ../src
+            ../impl/ts/scripts/check-host-manifest.ts
+            ../impl/ts/src
           ];
         };
       } (builtins.readFile ../scripts/check-programs.sh);
@@ -62,12 +62,8 @@
             root = ../.;
             fileset = lib.fileset.unions [
               ../package.json
-              ../tsconfig.json
-              ../tsconfig.base.json
               ../spec
-              ../scripts
-              ../src
-              ../tests
+              ../impl/ts
               ../docs/protocol.md
               ../README.md
               ../nix/modules/home-manager/default.nix

@@ -6,7 +6,7 @@
 
 import { EXTENSION_ORIGIN } from "../host/guard.ts";
 import { NATIVE_HOST_NAME } from "../extension/identity.ts";
-import layout from "../../spec/layout.json" with { type: "json" };
+import layout from "../../../../spec/layout.json" with { type: "json" };
 
 /** Each installed file's path under the package's root. */
 export const PACKAGE_LAYOUT = layout.package;

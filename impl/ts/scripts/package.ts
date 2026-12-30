@@ -59,7 +59,7 @@ export const layOutPackage = async (
 if (import.meta.main) {
   const [out, dist = "dist"] = process.argv.slice(2);
   if (out === undefined) {
-    throw new Error("usage: node scripts/package.ts <out> [<dist>]");
+    throw new Error("usage: node impl/ts/scripts/package.ts <out> [<dist>]");
   }
   await layOutPackage(out, dist);
 }

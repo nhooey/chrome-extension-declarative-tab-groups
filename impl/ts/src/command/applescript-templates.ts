@@ -13,7 +13,7 @@ export type ApplescriptName = keyof typeof APPLESCRIPT_FILES;
 
 const loadTemplate = (file: string): string =>
   readFileSync(
-    new URL(`../../spec/applescript/${file}`, import.meta.url),
+    new URL(`../../../../spec/applescript/${file}`, import.meta.url),
     "utf8",
   ).trimEnd();
 

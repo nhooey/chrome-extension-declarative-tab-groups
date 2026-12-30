@@ -73,20 +73,21 @@
                 ./package.json
                 ./package-lock.json
                 ./spec
-                ./tsconfig.base.json
-                ./scripts
-                ./src
+                ./impl/ts
               ];
             };
             npmDeps = pkgs.importNpmLock npmLock;
             inherit (pkgs.importNpmLock) npmConfigHook;
             postInstall = ''
-              node scripts/package.ts "$out"
+              node impl/ts/scripts/package.ts "$out"
             '';
           };
         in
         {
-          packages.default = package;
+          packages = {
+            default = package;
+            ts = package;
+          };
         };
     };
 }

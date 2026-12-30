@@ -1,7 +1,7 @@
 // Single-owner vocabularies, field registries, mutable/clearable tables,
 // and branded identifier constructors derived from `spec/protocol-schema.json`.
 
-import protocolSpec from "../../spec/protocol-schema.json" with { type: "json" };
+import protocolSpec from "../../../../spec/protocol-schema.json" with { type: "json" };
 import { asNonEmpty, type Color } from "./constants.ts";
 import type { Result } from "./types.ts";
 

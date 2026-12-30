@@ -16,7 +16,7 @@ const fromRepo = (relativePath: string): string =>
   fileURLToPath(new URL(`../${relativePath}`, import.meta.url));
 
 const publicAsset = (name: string): string =>
-  fileURLToPath(new URL(`../spec/public/${name}`, import.meta.url));
+  fileURLToPath(new URL(`../../../spec/public/${name}`, import.meta.url));
 
 /** The files copied as they are into the unpacked extension (`console.css` is emitted by esbuild). */
 const STATIC_FILES = ["manifest.json", "console.html"] as const;
@@ -79,7 +79,7 @@ const inlineApplescriptTemplates: Plugin = {
         const entries = await Promise.all(
           Object.entries(APPLESCRIPT_FILES).map(async ([name, file]) => {
             const text = await readFile(
-              new URL(`../spec/applescript/${file}`, import.meta.url),
+              new URL(`../../../spec/applescript/${file}`, import.meta.url),
               "utf8",
             );
             return [name, text.trimEnd()] as const;

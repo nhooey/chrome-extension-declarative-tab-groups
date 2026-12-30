@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "files": [
-    "src"
+    "impl/ts/src"
   ],
   "scripts": {
-    "build": "node scripts/build.ts",
-    "test": "node --test 'tests/**/*.test.ts'",
-    "typecheck": "tsc -p tsconfig.json && tsc -p src/protocol/tsconfig.json && tsc -p src/extension/tsconfig.json && tsc -p src/console/tsconfig.json && tsc -p src/host/tsconfig.json && tsc -p src/command/tsconfig.json"
+    "build": "node impl/ts/scripts/build.ts",
+    "test": "node --test 'impl/ts/tests/**/*.test.ts'",
+    "typecheck": "tsc -p impl/ts/tsconfig.json && tsc -p impl/ts/src/protocol/tsconfig.json && tsc -p impl/ts/src/extension/tsconfig.json && tsc -p impl/ts/src/console/tsconfig.json && tsc -p impl/ts/src/host/tsconfig.json && tsc -p impl/ts/src/command/tsconfig.json"
   },
   "devDependencies": {
     "@codemirror/lang-json": "^6.0.2",

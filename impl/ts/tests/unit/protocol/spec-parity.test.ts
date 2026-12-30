@@ -53,7 +53,7 @@ import {
 
 const spec = JSON.parse(
   readFileSync(
-    new URL("../../../spec/protocol-schema.json", import.meta.url),
+    new URL("../../../../../spec/protocol-schema.json", import.meta.url),
     "utf8",
   ),
 ) as {
