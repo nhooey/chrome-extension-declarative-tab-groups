@@ -24,6 +24,9 @@
       clojure = pkgs.clojure.override { jdk = pinnedJdk; };
       babashka = pkgs.babashka;
       depsLockPkg = inputs.clj-nix.packages.${system}.deps-lock;
+      cljCache = inputs.clj-nix.packages.${system}.mk-deps-cache {
+        lockfile = ../deps-lock.json;
+      };
 
       package = self.packages.${system}.default;
 
@@ -75,6 +78,35 @@
           nodeModules = "${nodeModules}/node_modules";
           inherit script;
         } (builtins.readFile ../scripts/run-npm-script.sh);
+
+      # Reusable offline Babashka conformance check for any track package.
+      mkConformanceCheck =
+        {
+          name,
+          pkg,
+          hostTestCmd,
+          evalTrack,
+        }:
+        pkgs.runCommand "declarative-tab-groups-conformance-${name}" {
+          nativeBuildInputs = [
+            babashka
+            nodejs
+          ];
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../package.json
+              ../spec
+              ../conformance
+              ../impl/ts
+              ../docs/protocol.md
+              ../README.md
+            ];
+          };
+          package = pkg;
+          nodeModules = "${nodeModules}/node_modules";
+          inherit cljCache hostTestCmd evalTrack;
+        } (builtins.readFile ../scripts/check-conformance.sh);
     in
     {
       clojureRepl = {
@@ -131,6 +163,12 @@
 
       checks = {
         inherit package programs;
+        conformance-ts = mkConformanceCheck {
+          name = "ts";
+          pkg = package;
+          hostTestCmd = "node impl/ts/tests/helpers/launch-host.ts";
+          evalTrack = "ts=node impl/ts/scripts/eval-core.ts";
+        };
         typecheck = npmCheck "typecheck" "typecheck";
         tests = npmCheck "tests" "test";
         home-manager-module = import ../tests/nix/home-manager-module.nix {

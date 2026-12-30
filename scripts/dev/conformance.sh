@@ -2,19 +2,32 @@
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
 mode="${1:---fast}"
 
-if [[ -d "$root/conformance" ]]; then
-  cd "$root"
-  exec bb run conformance "$mode" "${@:2}"
-fi
-
 case "$mode" in
---fast | --all | ts)
-  npm --prefix "$root" test
+--fast)
+  exec bb run conformance \
+    --repo-root "$root" \
+    --eval-track "ts=node impl/ts/scripts/eval-core.ts" \
+    --suite differential \
+    --trials "${DTG_TEST_TRIALS:-50}"
+  ;;
+--all)
+  pkg_dir="${2:-}"
+  if [[ -z "$pkg_dir" ]]; then
+    pkg_dir="$(nix build "$root#ts" --no-link --print-out-paths)"
+  fi
+  exec bb run conformance \
+    --package-dir "$pkg_dir" \
+    --repo-root "$root" \
+    --host-test-cmd "node impl/ts/tests/helpers/launch-host.ts" \
+    --eval-track "ts=node impl/ts/scripts/eval-core.ts" \
+    --suite all \
+    --trials "${DTG_TEST_TRIALS:-200}"
   ;;
 *)
-  printf 'Conformance suite not yet present under conformance/; only --fast, --all, and ts are currently runnable.\n' >&2
-  exit 1
+  exec bb run conformance "$@"
   ;;
 esac

@@ -9,7 +9,8 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
 - `deps.edn`, `bb.edn`, `deps-lock.json`: Clojure/ClojureScript/test dependency declarations and `clj-nix` offline lockfile (`:dev`, `:test`, `:kaocha`, `:cljs`).
 - `scripts/dev/`: standalone devshell scripts backing `build`, `dev`, and worktree-local warm-REPL `repl` commands (`build-track.sh`, `conformance.sh`, `lint.sh`, `update-deps.sh`, `repl-bb.sh`, `repl-cljs.sh`, `repl-cherry.sh`, `repl-stop.sh`).
 - `scripts/run-npm-script.sh`: build command for checks that run an npm script.
-- `scripts/check-programs.sh`: build command for the `programs` check, verifying `--help`, `--version`, `scripts/check-host-manifest.ts`, `install --dry-run` on macOS, and host refusal (`unsupported-browser`) outside Chrome and Brave.
+- `scripts/check-conformance.sh`: build command for `checks.conformance-*`, running the Babashka black-box and generative differential conformance suite offline.
+- `scripts/check-programs.sh`: build command for the `programs` check, verifying `--help`, `--version`, `impl/ts/scripts/check-host-manifest.ts`, `install --dry-run` on macOS, and host refusal (`unsupported-browser`) outside Chrome and Brave.
 - `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, installing the command and symlinks through `home.file` using `spec/layout.json` and `spec/identity.json`.
 - `tests/nix/home-manager-module.nix`: `home-manager-module` check evaluating the Home Manager module with `lib.evalModules`.
 - `package.json`, `package-lock.json`: Node package written in TypeScript that Node runs by stripping types; all dependencies are `devDependencies` (TypeScript, Node/Chrome types, `esbuild`, `valibot` for protocol validation, plus `preact`, `bulma`, `codemirror`/`@codemirror/*`, `pretty-ms`, and `shell-quote` bundled strictly into `console.js`/`console.css`).
@@ -52,7 +53,8 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
 - `impl/ts/src/command/`: `declarative-tab-groups` CLI (`arguments.ts`, `discover.ts`, `help.ts`, `output.ts`, `run.ts`, `main.ts`, `version.ts`, `layout.ts`, `install-plan.ts`, `install.ts`, `applescript.ts`, `applescript-templates.ts`, `which.ts`, `focus.ts`, `edn.ts`, `review-queue-core.ts`, `review-queue.ts`).
 - `impl/ts/tests/`: unit tests under `impl/ts/tests/unit/{protocol,extension,console,host,command}/`, end-to-end process tests under `impl/ts/tests/e2e/`, helpers under `impl/ts/tests/helpers/`, and fixtures under `impl/ts/tests/fixtures/`.
 - `tests/nix/home-manager-module.nix`: `home-manager-module` check evaluating the Home Manager module with `lib.evalModules`.
-- `docs/`: `protocol.md` (protocol `2` reference validated by `docs.test.ts`) and `checks-by-hand.md` (live browser verification checklist).
+- `conformance/src/dtg/conformance/`: Babashka black-box CLI, native-host, MV3 bundle, `node:vm` `hasUnsubmittedForm`, `docs/protocol.md`, `README.md`, and `org.clojure/test.check` generative differential conformance suite (`unix_socket.clj`, `framing.clj`, `config.clj`, `eval_pool.clj`, `generators.clj`, `cli_test.clj`, `host_test.clj`, `bundle_and_docs_test.clj`, `differential_test.clj`, `runner.clj`).
+- `docs/`: `protocol.md` (protocol `2` reference validated by `docs.test.ts` and `bundle_and_docs_test.clj`) and `checks-by-hand.md` (live browser verification checklist).
 - `plans/`: declarative plan graph files validated by `plans check --strict`.
 - `.agents/skills.yaml` and `.agents/skills/*.preferences.md`: repository AI skills and preferences.
 
