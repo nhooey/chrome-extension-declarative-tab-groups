@@ -277,6 +277,12 @@
           # dev
           {
             category = "dev";
+            name = "benchmark";
+            help = "Benchmark CLI startup, host RSS, bundle sizes, and eval-core throughput across tracks";
+            command = ''exec bb --config /dev/null "$PRJ_ROOT/scripts/dev/benchmark.bb" "$@"'';
+          }
+          {
+            category = "dev";
             name = "check";
             help = "Run all flake checks";
             command = "nix flake check";
