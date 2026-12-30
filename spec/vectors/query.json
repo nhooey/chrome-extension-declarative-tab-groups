@@ -1,0 +1,244 @@
+{
+  "cases": [
+    {
+      "name": "queryNeedsForms false for meta depth",
+      "op": "query-needs-forms",
+      "input": {
+        "protocol": 2,
+        "command": "query",
+        "depth": "meta",
+        "fields": { "tab": { "include": ["id", "form"] } }
+      },
+      "expected": false
+    },
+    {
+      "name": "queryNeedsForms true when tabs include form",
+      "op": "query-needs-forms",
+      "input": {
+        "protocol": 2,
+        "command": "query",
+        "depth": "tabs",
+        "fields": { "tab": { "include": ["id", "form"] } }
+      },
+      "expected": true
+    },
+    {
+      "name": "evaluate meta depth omits windows",
+      "op": "evaluate-query",
+      "input": {
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 1,
+              "tabCount": 2,
+              "items": []
+            }
+          ]
+        },
+        "request": { "protocol": 2, "command": "query", "depth": "meta" }
+      },
+      "expected": {
+        "protocol": 2,
+        "ok": true,
+        "command": "query",
+        "capturedAt": 1000,
+        "extension": "0.2.0",
+        "browser": { "name": "Google Chrome", "version": "131.0.0.0" }
+      }
+    },
+    {
+      "name": "evaluate tabs filter with include projection and pruneEmpty",
+      "op": "evaluate-query",
+      "input": {
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 1,
+              "tabCount": 2,
+              "items": [
+                {
+                  "kind": "group",
+                  "id": 5,
+                  "windowId": 1,
+                  "title": "Docs",
+                  "color": "blue",
+                  "collapsed": false,
+                  "tabCount": 1,
+                  "tabs": [
+                    {
+                      "kind": "tab",
+                      "id": 10,
+                      "windowId": 1,
+                      "groupId": 5,
+                      "index": 0,
+                      "url": "https://example.com",
+                      "pendingUrl": null,
+                      "title": "Example",
+                      "active": true,
+                      "pinned": false,
+                      "discarded": false,
+                      "frozen": false,
+                      "autoDiscardable": true,
+                      "audible": false,
+                      "muted": false,
+                      "status": "complete",
+                      "lastAccessed": 900
+                    }
+                  ]
+                },
+                {
+                  "kind": "tab",
+                  "id": 11,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 1,
+                  "url": "https://idle.example",
+                  "pendingUrl": null,
+                  "title": "Idle",
+                  "active": false,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 100
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "protocol": 2,
+          "command": "query",
+          "depth": "tabs",
+          "fields": {
+            "window": { "include": ["id"] },
+            "tab": { "include": ["id", "url"] }
+          },
+          "where": {
+            "tab": { "===": [{ "var": "tab.active" }, false] }
+          }
+        }
+      },
+      "expected": {
+        "protocol": 2,
+        "ok": true,
+        "command": "query",
+        "capturedAt": 1000,
+        "extension": "0.2.0",
+        "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+        "windows": [
+          {
+            "id": 1,
+            "items": [{ "id": 11, "url": "https://idle.example" }]
+          }
+        ]
+      }
+    },
+    {
+      "name": "evaluate groups depth omits ungrouped tabs and tab lists",
+      "op": "evaluate-query",
+      "input": {
+        "state": {
+          "capturedAt": 1000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+          "lastFocusedWindowId": 1,
+          "windows": [
+            {
+              "kind": "window",
+              "id": 1,
+              "focused": true,
+              "activeTabId": 10,
+              "groupCount": 1,
+              "tabCount": 2,
+              "items": [
+                {
+                  "kind": "group",
+                  "id": 5,
+                  "windowId": 1,
+                  "title": "Docs",
+                  "color": "blue",
+                  "collapsed": false,
+                  "tabCount": 1,
+                  "tabs": []
+                },
+                {
+                  "kind": "tab",
+                  "id": 11,
+                  "windowId": 1,
+                  "groupId": null,
+                  "index": 1,
+                  "url": "https://idle.example",
+                  "pendingUrl": null,
+                  "title": "Idle",
+                  "active": false,
+                  "pinned": false,
+                  "discarded": false,
+                  "frozen": false,
+                  "autoDiscardable": true,
+                  "audible": false,
+                  "muted": false,
+                  "status": "complete",
+                  "lastAccessed": 100
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "protocol": 2,
+          "command": "query",
+          "depth": "groups",
+          "fields": { "group": { "exclude": ["windowId"] } }
+        }
+      },
+      "expected": {
+        "protocol": 2,
+        "ok": true,
+        "command": "query",
+        "capturedAt": 1000,
+        "extension": "0.2.0",
+        "browser": { "name": "Google Chrome", "version": "131.0.0.0" },
+        "windows": [
+          {
+            "kind": "window",
+            "id": 1,
+            "focused": true,
+            "activeTabId": 10,
+            "groupCount": 1,
+            "tabCount": 2,
+            "items": [
+              {
+                "kind": "group",
+                "id": 5,
+                "title": "Docs",
+                "color": "blue",
+                "collapsed": false,
+                "tabCount": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

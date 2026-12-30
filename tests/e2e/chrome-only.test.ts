@@ -10,7 +10,7 @@ const FILES = [
   "src/command/install.ts",
   "src/command/install-plan.ts",
   "src/command/layout.ts",
-  "src/command/layout.json",
+  "spec/layout.json",
   "nix/modules/home-manager/default.nix",
 ] as const;
 

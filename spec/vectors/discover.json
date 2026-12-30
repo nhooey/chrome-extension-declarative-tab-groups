@@ -1,0 +1,67 @@
+{
+  "cases": [
+    {
+      "name": "selects single matching host automatically",
+      "op": "select-socket",
+      "input": {
+        "hosts": [
+          { "browser": "chrome", "pid": 1234, "path": "/tmp/chrome-1234.sock" }
+        ],
+        "selector": {}
+      },
+      "expected": {
+        "kind": "selected",
+        "host": {
+          "browser": "chrome",
+          "pid": 1234,
+          "path": "/tmp/chrome-1234.sock"
+        }
+      }
+    },
+    {
+      "name": "returns none when no host is running",
+      "op": "select-socket",
+      "input": {
+        "hosts": [],
+        "selector": {}
+      },
+      "expected": {
+        "kind": "none",
+        "message": "no running browser host answered"
+      }
+    },
+    {
+      "name": "filters by browser and reports running alternative",
+      "op": "select-socket",
+      "input": {
+        "hosts": [
+          { "browser": "brave", "pid": 42, "path": "/tmp/brave-42.sock" }
+        ],
+        "selector": { "browser": "chrome" }
+      },
+      "expected": {
+        "kind": "none",
+        "message": "no Google Chrome host answered; running: Brave (pid 42)"
+      }
+    },
+    {
+      "name": "reports ambiguous browsers with minimal --browser flags",
+      "op": "select-socket",
+      "input": {
+        "hosts": [
+          { "browser": "chrome", "pid": 200, "path": "/tmp/chrome-200.sock" },
+          { "browser": "brave", "pid": 100, "path": "/tmp/brave-100.sock" }
+        ],
+        "selector": {}
+      },
+      "expected": {
+        "kind": "ambiguous",
+        "matches": [
+          { "browser": "brave", "pid": 100, "path": "/tmp/brave-100.sock" },
+          { "browser": "chrome", "pid": 200, "path": "/tmp/chrome-200.sock" }
+        ],
+        "message": "2 browser instances are connected; choose one with: --browser brave (Brave, pid 100), --browser chrome (Google Chrome, pid 200)"
+      }
+    }
+  ]
+}

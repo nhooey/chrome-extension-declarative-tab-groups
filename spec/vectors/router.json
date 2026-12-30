@@ -1,0 +1,156 @@
+{
+  "cases": [
+    {
+      "name": "client-connected registers empty client",
+      "op": "router-step",
+      "input": {
+        "state": {
+          "nextId": 1,
+          "clients": {},
+          "pending": {},
+          "stopped": false
+        },
+        "event": { "kind": "client-connected", "client": 7 }
+      },
+      "expected": {
+        "state": {
+          "nextId": 1,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [],
+              "closing": false
+            }
+          },
+          "pending": {},
+          "stopped": false
+        },
+        "effects": []
+      }
+    },
+    {
+      "name": "valid request line writes frame and starts timer",
+      "op": "router-step",
+      "input": {
+        "state": {
+          "nextId": 1,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [],
+              "closing": false
+            }
+          },
+          "pending": {},
+          "stopped": false
+        },
+        "event": {
+          "kind": "data",
+          "client": 7,
+          "text": "{\"protocol\":2,\"command\":\"query\",\"depth\":\"meta\"}\n"
+        }
+      },
+      "expected": {
+        "state": {
+          "nextId": 2,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [{ "kind": "waiting", "id": "1" }],
+              "closing": false
+            }
+          },
+          "pending": { "1": 7 },
+          "stopped": false
+        },
+        "effects": [
+          {
+            "kind": "write-frame",
+            "message": {
+              "id": "1",
+              "request": { "protocol": 2, "command": "query", "depth": "meta" }
+            }
+          },
+          { "kind": "start-timer", "id": "1" }
+        ]
+      }
+    },
+    {
+      "name": "timeout answers pending request with internal error",
+      "op": "router-step",
+      "input": {
+        "state": {
+          "nextId": 2,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [{ "kind": "waiting", "id": "1" }],
+              "closing": false
+            }
+          },
+          "pending": { "1": 7 },
+          "stopped": false
+        },
+        "event": { "kind": "timeout", "id": "1", "afterMs": 120000 }
+      },
+      "expected": {
+        "state": {
+          "nextId": 2,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [],
+              "closing": false
+            }
+          },
+          "pending": {},
+          "stopped": false
+        },
+        "effects": [
+          {
+            "kind": "write-line",
+            "client": 7,
+            "line": "{\"protocol\":2,\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"the extension did not answer within 120 seconds\"}}\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "port-closed fails pending requests with not-connected and stops",
+      "op": "router-step",
+      "input": {
+        "state": {
+          "nextId": 2,
+          "clients": {
+            "7": {
+              "lines": { "chunks": [], "length": 0, "overflowed": false },
+              "queue": [{ "kind": "waiting", "id": "1" }],
+              "closing": false
+            }
+          },
+          "pending": { "1": 7 },
+          "stopped": false
+        },
+        "event": { "kind": "port-closed" }
+      },
+      "expected": {
+        "state": {
+          "nextId": 2,
+          "clients": {},
+          "pending": {},
+          "stopped": true
+        },
+        "effects": [
+          { "kind": "cancel-timer", "id": "1" },
+          {
+            "kind": "write-line",
+            "client": 7,
+            "line": "{\"protocol\":2,\"ok\":false,\"error\":{\"code\":\"not-connected\",\"message\":\"Chrome closed the connection to the extension before it answered\"}}\n"
+          },
+          { "kind": "close-client", "client": 7 },
+          { "kind": "stop" }
+        ]
+      }
+    }
+  ]
+}

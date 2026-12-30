@@ -1,7 +1,8 @@
 // Single-owner vocabularies, field registries, mutable/clearable tables,
-// and branded identifier constructors shared across protocol `2`.
+// and branded identifier constructors derived from `spec/protocol-schema.json`.
 
-import type { Color } from "./constants.ts";
+import protocolSpec from "../../spec/protocol-schema.json" with { type: "json" };
+import { asNonEmpty, type Color } from "./constants.ts";
 import type { Result } from "./types.ts";
 
 declare const windowIdBrand: unique symbol;
@@ -20,99 +21,97 @@ export type SymbolicRef = string & {
   readonly [symbolicRefBrand]: "SymbolicRef";
 };
 
-export const DEPTHS = ["meta", "windows", "groups", "tabs"] as const;
-export type Depth = (typeof DEPTHS)[number];
+export type Depth = "meta" | "windows" | "groups" | "tabs";
+export const DEPTHS = asNonEmpty<Depth>(protocolSpec.depths);
 
-export const APPLY_MODES = ["patch", "replace"] as const;
-export type ApplyMode = (typeof APPLY_MODES)[number];
+export type ApplyMode = "patch" | "replace";
+export const APPLY_MODES = asNonEmpty<ApplyMode>(protocolSpec.applyModes);
 
-export const MISMATCH_POLICIES = ["abort", "skip"] as const;
-export type MismatchPolicy = (typeof MISMATCH_POLICIES)[number];
+export type MismatchPolicy = "abort" | "skip";
+export const MISMATCH_POLICIES = asNonEmpty<MismatchPolicy>(
+  protocolSpec.mismatchPolicies,
+);
 
-export const NODE_KINDS = ["window", "group", "tab"] as const;
-export type NodeKind = (typeof NODE_KINDS)[number];
+export type NodeKind = "window" | "group" | "tab";
+export const NODE_KINDS = asNonEmpty<NodeKind>(protocolSpec.nodeKinds);
 
-export const FORM_STATES = ["clean", "unsubmitted", "unchecked"] as const;
-export type FormState = (typeof FORM_STATES)[number];
+export type FormState = "clean" | "unsubmitted" | "unchecked";
+export const FORM_STATES = asNonEmpty<FormState>(protocolSpec.formStates);
 
-export const TAB_STATUSES = ["loading", "complete", "unloaded"] as const;
-export type TabStatus = (typeof TAB_STATUSES)[number];
+export type TabStatus = "loading" | "complete" | "unloaded";
+export const TAB_STATUSES = asNonEmpty<TabStatus>(protocolSpec.tabStatuses);
 
-export const SKIP_REASONS = [
-  "gone",
-  "active",
-  "already-discarded",
-  "unsubmitted-form",
-  "precondition-failed",
-  "no-window",
-  "busy",
-] as const;
-export type SkipReason = (typeof SKIP_REASONS)[number];
+export type SkipReason =
+  | "gone"
+  | "active"
+  | "already-discarded"
+  | "unsubmitted-form"
+  | "precondition-failed"
+  | "no-window"
+  | "busy";
+export const SKIP_REASONS = asNonEmpty<SkipReason>(protocolSpec.skipReasons);
 
-export const WINDOW_FIELDS = [
-  "kind",
-  "id",
-  "focused",
-  "activeTabId",
-  "groupCount",
-  "tabCount",
-  "items",
-] as const;
-export type WindowField = (typeof WINDOW_FIELDS)[number];
+export type WindowField =
+  | "kind"
+  | "id"
+  | "focused"
+  | "activeTabId"
+  | "groupCount"
+  | "tabCount"
+  | "items";
+export const WINDOW_FIELDS = asNonEmpty<WindowField>(
+  protocolSpec.fields.window,
+);
 
-export const GROUP_FIELDS = [
-  "kind",
-  "id",
-  "windowId",
-  "title",
-  "color",
-  "collapsed",
-  "tabCount",
-  "tabs",
-] as const;
-export type GroupField = (typeof GROUP_FIELDS)[number];
+export type GroupField =
+  | "kind"
+  | "id"
+  | "windowId"
+  | "title"
+  | "color"
+  | "collapsed"
+  | "tabCount"
+  | "tabs";
+export const GROUP_FIELDS = asNonEmpty<GroupField>(protocolSpec.fields.group);
 
-export const TAB_FIELDS = [
-  "kind",
-  "id",
-  "windowId",
-  "groupId",
-  "index",
-  "url",
-  "pendingUrl",
-  "title",
-  "active",
-  "pinned",
-  "discarded",
-  "frozen",
-  "autoDiscardable",
-  "audible",
-  "muted",
-  "status",
-  "lastAccessed",
-  "form",
-] as const;
-export type TabField = (typeof TAB_FIELDS)[number];
+export type TabField =
+  | "kind"
+  | "id"
+  | "windowId"
+  | "groupId"
+  | "index"
+  | "url"
+  | "pendingUrl"
+  | "title"
+  | "active"
+  | "pinned"
+  | "discarded"
+  | "frozen"
+  | "autoDiscardable"
+  | "audible"
+  | "muted"
+  | "status"
+  | "lastAccessed"
+  | "form";
+export const TAB_FIELDS = asNonEmpty<TabField>(protocolSpec.fields.tab);
 
-export const MUTABLE_GROUP_FIELDS = [
-  "title",
-  "color",
-  "collapsed",
-  "tabs",
-] as const;
-export type MutableGroupField = (typeof MUTABLE_GROUP_FIELDS)[number];
+export type MutableGroupField = "title" | "color" | "collapsed" | "tabs";
+export const MUTABLE_GROUP_FIELDS = asNonEmpty<MutableGroupField>(
+  protocolSpec.mutableFields.group,
+);
 
-export const MUTABLE_TAB_FIELDS = [
-  "url",
-  "windowId",
-  "groupId",
-  "index",
-  "pinned",
-  "discarded",
-  "autoDiscardable",
-  "muted",
-] as const;
-export type MutableTabField = (typeof MUTABLE_TAB_FIELDS)[number];
+export type MutableTabField =
+  | "url"
+  | "windowId"
+  | "groupId"
+  | "index"
+  | "pinned"
+  | "discarded"
+  | "autoDiscardable"
+  | "muted";
+export const MUTABLE_TAB_FIELDS = asNonEmpty<MutableTabField>(
+  protocolSpec.mutableFields.tab,
+);
 
 export const CLEARABLE_GROUP_DEFAULTS: {
   readonly title: string;
@@ -120,24 +119,27 @@ export const CLEARABLE_GROUP_DEFAULTS: {
   readonly collapsed: boolean;
   readonly tabs: readonly [];
 } = {
-  title: "",
-  color: "grey",
-  collapsed: false,
-  tabs: [],
+  title: protocolSpec.clearableDefaults.group.title,
+  color: protocolSpec.clearableDefaults.group.color as Color,
+  collapsed: protocolSpec.clearableDefaults.group.collapsed,
+  tabs: [] as const,
 };
 
-export const CLEARABLE_TAB_DEFAULTS = {
-  groupId: null,
-  pinned: false,
-  autoDiscardable: true,
-  muted: false,
-} as const;
+export const CLEARABLE_TAB_DEFAULTS = protocolSpec.clearableDefaults.tab as {
+  readonly groupId: null;
+  readonly pinned: false;
+  readonly autoDiscardable: true;
+  readonly muted: false;
+};
 
-export const META_CALLER_MAX_LENGTH = 64;
-export const META_REASON_MAX_LENGTH = 256;
-export const SYMBOLIC_REF_MAX_LENGTH = 64;
+export const META_CALLER_MAX_LENGTH: number =
+  protocolSpec.limits.metaCallerMaxLength;
+export const META_REASON_MAX_LENGTH: number =
+  protocolSpec.limits.metaReasonMaxLength;
+export const SYMBOLIC_REF_MAX_LENGTH: number =
+  protocolSpec.limits.symbolicRefMaxLength;
 
-const SYMBOLIC_REF_PATTERN = /^\$[A-Za-z0-9_-]{1,63}$/;
+const SYMBOLIC_REF_PATTERN = new RegExp(protocolSpec.symbolicRefPattern);
 
 const isNonNegativeInt = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;

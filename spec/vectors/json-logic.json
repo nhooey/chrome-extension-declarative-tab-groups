@@ -1,0 +1,105 @@
+{
+  "cases": [
+    {
+      "name": "parse valid strict equality rule",
+      "op": "parse-rule",
+      "input": { "===": [{ "var": "tab.url" }, "https://example.com"] },
+      "expected": {
+        "ok": true,
+        "value": { "===": [{ "var": "tab.url" }, "https://example.com"] }
+      }
+    },
+    {
+      "name": "reject loose equality operator",
+      "op": "parse-rule",
+      "input": { "==": [1, "1"] },
+      "expected": {
+        "ok": false,
+        "error": "field \"rule\": operator \"==\" is disallowed; use strict \"===\""
+      }
+    },
+    {
+      "name": "reject unknown operator",
+      "op": "parse-rule",
+      "input": { "eval": "1+1" },
+      "expected": {
+        "ok": false,
+        "error": "field \"rule\" has unknown JsonLogic operator \"eval\""
+      }
+    },
+    {
+      "name": "eval var path with fallback",
+      "op": "eval-rule",
+      "input": {
+        "rule": { "var": ["tab.missing", "fallback"] },
+        "data": { "tab": { "title": "Home" } }
+      },
+      "expected": "fallback"
+    },
+    {
+      "name": "eval forbidden prototype var path returns fallback",
+      "op": "eval-rule",
+      "input": {
+        "rule": { "var": ["__proto__.polluted", "safe"] },
+        "data": { "tab": {} }
+      },
+      "expected": "safe"
+    },
+    {
+      "name": "eval chained numeric comparison",
+      "op": "eval-rule",
+      "input": {
+        "rule": { "<": [10, { "var": "x" }, 30] },
+        "data": { "x": 20 }
+      },
+      "expected": true
+    },
+    {
+      "name": "eval arithmetic subtraction and modulo",
+      "op": "eval-rule",
+      "input": {
+        "rule": {
+          "and": [
+            { ">=": [{ "-": [{ "var": "now" }, { "var": "last" }] }, 60000] },
+            { "===": [{ "%": [7, 4] }, 3] }
+          ]
+        },
+        "data": { "now": 100000, "last": 30000 }
+      },
+      "expected": true
+    },
+    {
+      "name": "eval substring in operator",
+      "op": "eval-rule",
+      "input": {
+        "rule": { "in": ["example.com", { "var": "url" }] },
+        "data": { "url": "https://docs.example.com/guide" }
+      },
+      "expected": true
+    },
+    {
+      "name": "eval empty array is falsy",
+      "op": "eval-rule",
+      "input": {
+        "rule": { "!!": [[]] },
+        "data": {}
+      },
+      "expected": false
+    },
+    {
+      "name": "eval if-then-else and cat",
+      "op": "eval-rule",
+      "input": {
+        "rule": {
+          "if": [
+            { "var": "pinned" },
+            { "cat": ["pinned:", { "var": "title" }] },
+            "normal"
+          ]
+        },
+        "data": { "pinned": true, "title": "Docs" }
+      },
+      "expected": "pinned:Docs"
+    }
+  ]
+}

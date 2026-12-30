@@ -15,8 +15,8 @@ packages:
 }:
 let
   cfg = config.programs.declarative-tab-groups;
-  layout = lib.importJSON ../../../src/command/layout.json;
-  identity = lib.importJSON ../../../src/extension/identity.json;
+  layout = lib.importJSON ../../../spec/layout.json;
+  identity = lib.importJSON ../../../spec/identity.json;
   manifestFile = "${identity.nativeHostName}.json";
   manifestSource = "${cfg.package}/${layout.package.hostManifests}/${manifestFile}";
 in

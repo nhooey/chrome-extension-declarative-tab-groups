@@ -1,0 +1,102 @@
+{
+  "cases": [
+    {
+      "name": "start connects and arms hello timer",
+      "op": "connection-step",
+      "input": {
+        "state": { "kind": "disconnected" },
+        "event": { "kind": "start" }
+      },
+      "expected": {
+        "state": { "kind": "connecting" },
+        "effects": [{ "kind": "connect" }, { "kind": "start-hello-timer" }]
+      }
+    },
+    {
+      "name": "accepted hello moves to serving",
+      "op": "connection-step",
+      "input": {
+        "state": { "kind": "connecting" },
+        "event": { "kind": "hello", "hello": { "protocol": 2 } }
+      },
+      "expected": {
+        "state": { "kind": "serving" },
+        "effects": [{ "kind": "cancel-reconnect" }]
+      }
+    },
+    {
+      "name": "unsupported-browser refusal stops permanently",
+      "op": "connection-step",
+      "input": {
+        "state": { "kind": "connecting" },
+        "event": {
+          "kind": "hello",
+          "hello": { "refused": "unsupported-browser" }
+        }
+      },
+      "expected": {
+        "state": { "kind": "stopped" },
+        "effects": [
+          { "kind": "disconnect" },
+          { "kind": "cancel-reconnect" },
+          {
+            "kind": "log",
+            "message": "the host refused this browser as unsupported; stopping"
+          }
+        ]
+      }
+    },
+    {
+      "name": "socket-in-use refusal schedules reconnect",
+      "op": "connection-step",
+      "input": {
+        "state": { "kind": "connecting" },
+        "event": { "kind": "hello", "hello": { "refused": "socket-in-use" } }
+      },
+      "expected": {
+        "state": { "kind": "disconnected" },
+        "effects": [
+          { "kind": "disconnect" },
+          { "kind": "schedule-reconnect" },
+          {
+            "kind": "log",
+            "message": "the host refused: another host serves the socket"
+          }
+        ]
+      }
+    },
+    {
+      "name": "request before hello returns internal error",
+      "op": "connection-step",
+      "input": {
+        "state": { "kind": "connecting" },
+        "event": {
+          "kind": "request",
+          "envelope": {
+            "id": "1",
+            "request": { "protocol": 2, "command": "query", "depth": "meta" }
+          }
+        }
+      },
+      "expected": {
+        "state": { "kind": "connecting" },
+        "effects": [
+          {
+            "kind": "post",
+            "envelope": {
+              "id": "1",
+              "response": {
+                "protocol": 2,
+                "ok": false,
+                "error": {
+                  "code": "internal",
+                  "message": "the host sent a request before the extension accepted its hello"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

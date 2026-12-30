@@ -1,0 +1,355 @@
+{
+  "cases": [
+    {
+      "name": "valid meta query request",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "query",
+        "depth": "meta",
+        "meta": { "caller": "cli", "reason": "check version" }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "protocol": 2,
+          "command": "query",
+          "depth": "meta",
+          "meta": { "caller": "cli", "reason": "check version" }
+        }
+      }
+    },
+    {
+      "name": "valid query with single rule normalized to array",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "query",
+        "depth": "tabs",
+        "fields": { "tab": { "include": ["id", "url", "form"] } },
+        "where": { "tab": { "===": [{ "var": "tab.pinned" }, false] } },
+        "pruneEmpty": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "protocol": 2,
+          "command": "query",
+          "depth": "tabs",
+          "fields": { "tab": { "include": ["id", "url", "form"] } },
+          "where": { "tab": [{ "===": [{ "var": "tab.pinned" }, false] }] },
+          "pruneEmpty": true
+        }
+      }
+    },
+    {
+      "name": "reject missing protocol",
+      "op": "validate-request",
+      "input": { "command": "query" },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "unsupported-protocol",
+            "message": "missing field \"protocol\"; this host speaks protocol 2"
+          }
+        }
+      }
+    },
+    {
+      "name": "reject unsupported protocol version",
+      "op": "validate-request",
+      "input": { "protocol": 1, "command": "query" },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "unsupported-protocol",
+            "message": "the request's protocol is 1; this host speaks protocol 2"
+          }
+        }
+      }
+    },
+    {
+      "name": "reject missing command",
+      "op": "validate-request",
+      "input": { "protocol": 2 },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "missing field \"command\""
+          }
+        }
+      }
+    },
+    {
+      "name": "reject unknown field on query",
+      "op": "validate-request",
+      "input": { "protocol": 2, "command": "query", "extra": true },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "unknown field \"extra\""
+          }
+        }
+      }
+    },
+    {
+      "name": "reject missing changes on apply",
+      "op": "validate-request",
+      "input": { "protocol": 2, "command": "apply" },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "missing field \"changes\""
+          }
+        }
+      }
+    },
+    {
+      "name": "valid apply with symbolic ref chaining",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "apply",
+        "dryRun": true,
+        "changes": [
+          {
+            "kind": "window",
+            "ref": "$win1",
+            "to": { "url": "https://example.com" }
+          },
+          {
+            "kind": "group",
+            "ref": "$grp1",
+            "to": {
+              "windowId": { "ref": "$win1" },
+              "title": "Docs",
+              "color": "blue",
+              "tabs": [{ "url": "https://example.org" }]
+            }
+          },
+          {
+            "kind": "tab",
+            "to": {
+              "windowId": { "ref": "$win1" },
+              "groupId": { "ref": "$grp1" },
+              "url": "https://example.net",
+              "discarded": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "protocol": 2,
+          "command": "apply",
+          "dryRun": true,
+          "changes": [
+            {
+              "kind": "window",
+              "ref": "$win1",
+              "to": { "url": "https://example.com" }
+            },
+            {
+              "kind": "group",
+              "ref": "$grp1",
+              "to": {
+                "windowId": { "ref": "$win1" },
+                "title": "Docs",
+                "color": "blue",
+                "tabs": [{ "url": "https://example.org" }]
+              }
+            },
+            {
+              "kind": "tab",
+              "to": {
+                "windowId": { "ref": "$win1" },
+                "groupId": { "ref": "$grp1" },
+                "url": "https://example.net",
+                "discarded": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject undefined symbolic ref",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "apply",
+        "changes": [
+          {
+            "kind": "tab",
+            "to": {
+              "windowId": { "ref": "$missing" },
+              "url": "https://example.com"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "field \"changes[0].to.windowId\" references undefined symbolic ref \"$missing\" (refs must be created by an earlier change)"
+          }
+        }
+      }
+    },
+    {
+      "name": "reject duplicate symbolic ref",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "apply",
+        "changes": [
+          {
+            "kind": "tab",
+            "ref": "$dup",
+            "to": { "url": "https://example.com" }
+          },
+          {
+            "kind": "tab",
+            "ref": "$dup",
+            "to": { "url": "https://example.org" }
+          }
+        ]
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "field \"changes[1].ref\" duplicates symbolic ref \"$dup\""
+          }
+        }
+      }
+    },
+    {
+      "name": "reject invalid URL scheme on create",
+      "op": "validate-request",
+      "input": {
+        "protocol": 2,
+        "command": "apply",
+        "changes": [
+          {
+            "kind": "tab",
+            "to": { "url": "javascript:alert(1)" }
+          }
+        ]
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "protocol": 2,
+          "ok": false,
+          "error": {
+            "code": "invalid-request",
+            "message": "field \"changes.0.to.url\": must begin with http://, https://, file://"
+          }
+        }
+      }
+    },
+    {
+      "name": "valid query success response",
+      "op": "validate-response",
+      "input": {
+        "protocol": 2,
+        "ok": true,
+        "command": "query",
+        "capturedAt": 1700000000000,
+        "extension": "0.2.0",
+        "browser": { "name": "Google Chrome", "version": "131.0.0.0" }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "protocol": 2,
+          "ok": true,
+          "command": "query",
+          "capturedAt": 1700000000000,
+          "extension": "0.2.0",
+          "browser": { "name": "Google Chrome", "version": "131.0.0.0" }
+        }
+      }
+    },
+    {
+      "name": "valid hello protocol host message",
+      "op": "validate-host-message",
+      "input": { "hello": { "protocol": 2 } },
+      "expected": {
+        "ok": true,
+        "value": { "hello": { "protocol": 2 } }
+      }
+    },
+    {
+      "name": "valid hello refused host message",
+      "op": "validate-host-message",
+      "input": { "hello": { "refused": "socket-in-use" } },
+      "expected": {
+        "ok": true,
+        "value": { "hello": { "refused": "socket-in-use" } }
+      }
+    },
+    {
+      "name": "valid extension response envelope",
+      "op": "validate-extension-message",
+      "input": {
+        "id": "42",
+        "response": {
+          "protocol": 2,
+          "ok": true,
+          "command": "apply",
+          "dryRun": true,
+          "applied": [],
+          "unchanged": [],
+          "skipped": [],
+          "failed": [],
+          "loading": 0
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "id": "42",
+          "response": {
+            "protocol": 2,
+            "ok": true,
+            "command": "apply",
+            "dryRun": true,
+            "applied": [],
+            "unchanged": [],
+            "skipped": [],
+            "failed": [],
+            "loading": 0
+          }
+        }
+      }
+    }
+  ]
+}
