@@ -14,6 +14,7 @@
                       lambdaisland/kaocha {:mvn/version "1.91.1392"}
                       lambdaisland/kaocha-junit-xml {:mvn/version "1.17.101"}}}
   :kaocha {:main-opts ["-m" "kaocha.runner"]}
-  :cljs {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
+  :cljs {:extra-paths ["dist/clj/generated"]
+         :extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
                       no.cjohansen/replicant {:mvn/version "2026.07.1"}
                       thheller/shadow-cljs {:mvn/version "3.7.1"}}}}}

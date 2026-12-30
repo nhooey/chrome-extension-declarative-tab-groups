@@ -41,13 +41,16 @@
       flake.homeManagerModules.default = import ./nix/modules/home-manager/default.nix inputs.self.packages;
 
       perSystem =
-        { pkgs, ... }:
+        { pkgs, system, ... }:
         let
           inherit (pkgs) lib;
 
-          # The one Node: the package and its npm dependencies are built with
-          # it, and the dev shell and the checks run it.
+          # Shared toolchains pinned once across packages, checks, and devShell.
           nodejs = pkgs.nodejs_26;
+          pinnedJdk = pkgs.jdk21_headless;
+          clojure = pkgs.clojure.override { jdk = pinnedJdk; };
+          babashka = pkgs.babashka;
+          cljNixPkgs = inputs.clj-nix.packages.${system};
 
           packageJson = lib.importJSON ./package.json;
 
@@ -58,8 +61,14 @@
             packageLock = lib.importJSON ./package-lock.json;
           };
 
-          # The package: its sources under lib/node_modules/, and the rest
-          # as scripts/package.ts lays it out from what `npm run build`
+          nodeModules = pkgs.importNpmLock.buildNodeModules (npmLock // { inherit nodejs; });
+
+          cljCache = cljNixPkgs.mk-deps-cache {
+            lockfile = ./deps-lock.json;
+          };
+
+          # The TypeScript package: its sources under lib/node_modules/, and
+          # the rest as scripts/package.ts lays it out from what `npm run build`
           # bundles: the unpacked extension under
           # share/declarative-tab-groups/extension/, the host's manifest
           # under share/declarative-tab-groups/native-messaging-host/, and
@@ -67,7 +76,7 @@
           # linked from bin/, and the host from libexec/, off the PATH since
           # only Chrome runs it. The fixup phase points their `#!` lines at
           # this flake's Node.
-          package = pkgs.buildNpmPackage {
+          tsPackage = pkgs.buildNpmPackage {
             pname = packageJson.name;
             inherit (packageJson) version;
             inherit nodejs;
@@ -86,11 +95,84 @@
               node impl/ts/scripts/package.ts "$out"
             '';
           };
+
+          # Shared Track 1 unpacked MV3 extension (`manifest.json`,
+          # `service-worker.js`, `console.html`, `console.css`, `console.js`),
+          # compiled offline via Squint, `shadow-cljs release` (`:esm`
+          # `:advanced` against `chrome_externs.js`), and esbuild.
+          cljExtension = pkgs.runCommand "${packageJson.name}-clj-extension-${packageJson.version}" {
+            nativeBuildInputs = [
+              clojure
+              nodejs
+              pinnedJdk
+            ];
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./deps.edn
+                ./package.json
+                ./spec
+                ./impl/shared/form_check.cljs
+                ./impl/clj/externs
+                ./impl/clj/scripts/stage_assets.mjs
+                ./impl/clj/shadow-cljs.edn
+                ./impl/clj/src
+              ];
+            };
+            nodeModules = "${nodeModules}/node_modules";
+            inherit cljCache;
+          } (builtins.readFile ./impl/clj/scripts/build-extension.sh);
+
+          cljLocalSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./deps.edn
+              ./deps-lock.json
+              ./spec
+              ./impl/clj/resources
+              ./impl/clj/scripts
+              ./impl/clj/src
+            ];
+          };
+
+          # Track 1 Babashka package (`packages.clj`): single-file Babashka
+          # multicall uberscript paired with the `shadow-cljs` extension.
+          cljPackage = pkgs.runCommand "${packageJson.name}-clj-${packageJson.version}" {
+            src = cljLocalSrc;
+            bbBin = "${babashka}/bin/bb";
+            envBin = "${pkgs.coreutils}/bin/env";
+            extensionDir = "${cljExtension}";
+            inherit cljCache;
+          } (builtins.readFile ./impl/clj/scripts/build-bb-package.sh);
+
+          # Track 1 AOT uberjar and multicall GraalVM `native-image` binary
+          # (`packages.clj-native`) paired with the `shadow-cljs` extension.
+          cljUberjar = cljNixPkgs.mkCljBin {
+            jdkRunner = pinnedJdk;
+            projectSrc = cljLocalSrc;
+            name = "dtg/declarative-tab-groups";
+            inherit (packageJson) version;
+            main-ns = "dtg.main";
+          };
+
+          cljGraalBin = cljNixPkgs.mkGraalBin {
+            cljDrv = cljUberjar;
+          };
+
+          cljNativePackage = pkgs.runCommand "${packageJson.name}-clj-native-${packageJson.version}" {
+            src = cljLocalSrc;
+            bbBin = "${babashka}/bin/bb";
+            nativeProgram = "${cljGraalBin}/bin/declarative-tab-groups";
+            extensionDir = "${cljExtension}";
+            inherit cljCache;
+          } (builtins.readFile ./impl/clj/scripts/build-native-package.sh);
         in
         {
           packages = {
-            default = package;
-            ts = package;
+            default = tsPackage;
+            ts = tsPackage;
+            clj = cljPackage;
+            clj-native = cljNativePackage;
           };
         };
     };

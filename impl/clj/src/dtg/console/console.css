@@ -1,0 +1,32 @@
+/* Minimal overrides layered on top of Bulma v1 (`bulma/css/bulma.min.css`). */
+
+.cm-editor {
+  min-height: 260px;
+  max-height: 520px;
+  border: 1px solid var(--bulma-border);
+  border-radius: var(--bulma-radius);
+  overflow: hidden;
+  font-size: 0.85rem;
+}
+
+.cm-scroller {
+  overflow: auto;
+}
+
+.dtg-truncate {
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

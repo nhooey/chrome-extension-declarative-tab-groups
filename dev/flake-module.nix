@@ -29,6 +29,8 @@
       };
 
       package = self.packages.${system}.default;
+      cljPackage = self.packages.${system}.clj;
+      cljNativePackage = self.packages.${system}.clj-native;
 
       packageJson = lib.importJSON ../package.json;
 
@@ -92,10 +94,16 @@
             ../bb.edn
             ../.clj-kondo
             ../conformance
+            ../impl/shared
             ../impl/clj
           ];
         };
       } ''bb --config /dev/null -cp "$src/impl/clj/test" -m dtg.never-focus-test "$src" && touch "$out"'';
+
+      defaultEvalTracks = [
+        "ts=node impl/ts/scripts/eval-core.ts"
+        "clj=bb --config /dev/null -cp @CLJ_EVAL_CP@ -m dtg.eval-core"
+      ];
 
       # Reusable offline Babashka conformance check for any track package.
       mkConformanceCheck =
@@ -109,6 +117,8 @@
           nativeBuildInputs = [
             babashka
             nodejs
+            pinnedJdk
+            pkgs.coreutils
           ];
           src = lib.fileset.toSource {
             root = ../.;
@@ -116,8 +126,11 @@
               ../package.json
               ../spec
               ../conformance
+              ../impl/shared
               ../impl/ts
+              ../impl/clj/resources
               ../impl/clj/src
+              ../impl/clj/test
               ../docs/protocol.md
               ../README.md
             ];
@@ -187,10 +200,19 @@
           name = "ts";
           pkg = package;
           hostTestCmd = "node impl/ts/tests/helpers/launch-host.ts";
-          evalTracks = [
-            "ts=node impl/ts/scripts/eval-core.ts"
-            "clj=bb --config /dev/null -cp @CLJ_EVAL_CP@ -m dtg.eval-core"
-          ];
+          evalTracks = defaultEvalTracks;
+        };
+        conformance-clj = mkConformanceCheck {
+          name = "clj";
+          pkg = cljPackage;
+          hostTestCmd = "bb --config /dev/null -cp @CLJ_TEST_CP@ -m dtg.launch-host";
+          evalTracks = defaultEvalTracks;
+        };
+        conformance-clj-native = mkConformanceCheck {
+          name = "clj-native";
+          pkg = cljNativePackage;
+          hostTestCmd = "${pinnedJdk}/bin/java -cp @CLJ_JVM_TEST_CP@ clojure.main -m dtg.launch-host";
+          evalTracks = defaultEvalTracks;
         };
         typecheck = npmCheck "typecheck" "typecheck";
         tests = npmCheck "tests" "test";
