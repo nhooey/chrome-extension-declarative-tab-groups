@@ -5,7 +5,9 @@ A Google Chrome and Brave extension, a native-messaging host, a CLI (`declarativ
 ## Layout
 
 - `flake.nix`: consumer package (`packages.ts`, aliased by `packages.default`) and Home Manager module, delegating contributor devShells, formatter, and checks to the `dev/` `flake-parts` partition.
-- `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: development-only `flake-parts` partition (`devshell`, `nix-dev-modules`, `treefmt-nix`), devShells (`default` and `analysis`), formatter, and checks.
+- `dev/flake.nix`, `dev/flake.lock`, `dev/flake-module.nix`: development-only `flake-parts` partition (`devshell`, `nix-dev-modules`, `clojureRepl`, `treefmt-nix`), pinned shared toolchains (`nodejs_26`, `jdk21_headless`, `clojure`, `babashka`, `clj-nix` `deps-lock`), devShells (`default` and `analysis`), formatter (`nixfmt`, `cljfmt`, `prettier`), and checks.
+- `deps.edn`, `bb.edn`, `deps-lock.json`: Clojure/ClojureScript/test dependency declarations and `clj-nix` offline lockfile (`:dev`, `:test`, `:kaocha`, `:cljs`).
+- `scripts/dev/`: standalone devshell scripts backing `build`, `dev`, and worktree-local warm-REPL `repl` commands (`build-track.sh`, `conformance.sh`, `lint.sh`, `update-deps.sh`, `repl-bb.sh`, `repl-cljs.sh`, `repl-cherry.sh`, `repl-stop.sh`).
 - `scripts/run-npm-script.sh`: build command for checks that run an npm script.
 - `scripts/check-programs.sh`: build command for the `programs` check, verifying `--help`, `--version`, `scripts/check-host-manifest.ts`, `install --dry-run` on macOS, and host refusal (`unsupported-browser`) outside Chrome and Brave.
 - `nix/modules/home-manager/default.nix`: `homeManagerModules.default`, installing the command and symlinks through `home.file` using `spec/layout.json` and `spec/identity.json`.
@@ -72,5 +74,5 @@ Enter the dev shell with `nix develop` (or `nix develop .#analysis` for structur
 - `npm run typecheck`: type-checks every `tsconfig*.json` project.
 - `npm run build`: writes the unpacked extension (`manifest.json`, `service-worker.js`, `console.html`, `console.css`, `console.js`) to `dist/extension/` and the bundled CLI and host to `dist/programs/`.
 - `nix build`: builds the Nix package (`bin/declarative-tab-groups`, `libexec/declarative-tab-groups-host`, `share/declarative-tab-groups/extension/`, `share/declarative-tab-groups/native-messaging-host/`).
-- `nix fmt`: formats Nix with `nixfmt` and Markdown, TypeScript, TSX, HTML, and JSON with Prettier (`package-lock.json` excluded).
-- `nix flake check`: builds the package, verifies the installed programs, runs typechecking and all tests, and checks formatting.
+- `nix fmt`: formats Nix with `nixfmt`, Clojure/ClojureScript/EDN with `cljfmt`, and Markdown, TypeScript, TSX, CSS, HTML, JSON, and YAML with Prettier (`package-lock.json` and `deps-lock.json` excluded).
+- `nix flake check`: builds the package, verifies the installed programs, runs typechecking and all tests, checks formatting, runs `clj-skill` smoke checks, and checks `dev/flake.nix` shadowing.
