@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - process-black-box-conformance-runner
 touches:

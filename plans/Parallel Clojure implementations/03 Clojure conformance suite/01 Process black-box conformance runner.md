@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - modularize-typescript-track-and-eval-shim
   - worktree-warm-repls-and-devshell-commands
