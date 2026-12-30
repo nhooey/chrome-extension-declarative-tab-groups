@@ -1,11 +1,14 @@
 ---
-state: approved
+state: implemented
 needs:
   - portable-cljc-core-and-kondo-guards
 touches:
   - impl/clj/src/dtg/host/
   - impl/clj/src/dtg/command/
+  - impl/clj/src/dtg/main.clj
   - impl/clj/scripts/
+  - impl/clj/resources/META-INF/native-image/
+  - impl/clj/test/dtg/
   - deps.edn
   - deps-lock.json
   - bb.edn

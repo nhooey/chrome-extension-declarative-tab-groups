@@ -13,6 +13,26 @@
       "hash": "sha256-WUXPjq14D3SX6G8piWPyeGgdUZrpshvpSfrFQg8F01A="
     },
     {
+      "mvn-path": "babashka/fs/0.5.35/fs-0.5.35.jar",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-5BiQgXaRel2Z8i6R01SOeCKIgzTSc27KM6sWJAgy1ps="
+    },
+    {
+      "mvn-path": "babashka/fs/0.5.35/fs-0.5.35.pom",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-0a8lTwaPO+2x1Lgwzv64OLQJLytg/YEw1QurqBmcUJk="
+    },
+    {
+      "mvn-path": "babashka/process/0.6.27/process-0.6.27.jar",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-EUN+qyaNoM4U2vNEf0Vt/YcIuHowPEE794FJbwwqj6Y="
+    },
+    {
+      "mvn-path": "babashka/process/0.6.27/process-0.6.27.pom",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-y5KK3T8C4dtaDJ4eXKr03y51h09YmDos9sTZYhC6ihk="
+    },
+    {
       "mvn-path": "borkdude/dynaload/0.3.5/dynaload-0.3.5.jar",
       "mvn-repo": "https://repo.clojars.org/",
       "hash": "sha256-CIfAzbmvzs18SW6iWKMuQ6py52bz8GMuG9D1JFyowkw="
@@ -128,11 +148,6 @@
       "hash": "sha256-9EzGPWEvA7Hb/IKJLc2zL9t1vxYEn9hZVWHnx6M7xFE="
     },
     {
-      "mvn-path": "com/fasterxml/jackson/core/jackson-core/2.8.7/jackson-core-2.8.7.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-DY9BXVYyD744g6t63uc7uyyaacKkmvNgj9ax76Fdi1o="
-    },
-    {
       "mvn-path": "com/fasterxml/jackson/jackson-base/2.14.2/jackson-base-2.14.2.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-OuJFud+VEnMh8fkF9wO9MndP5VcVip06nlB9grK8TtQ="
@@ -148,16 +163,6 @@
       "hash": "sha256-CQat2FWuOfkjV9Y/SFiJsI/KTEOl/kM1ItdTROB1exk="
     },
     {
-      "mvn-path": "com/fasterxml/jackson/jackson-parent/2.8/jackson-parent-2.8.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-O1GZTBo6KcLIlygibAvhS2mIihuw7zEfjWWQTN+9k1g="
-    },
-    {
-      "mvn-path": "com/fasterxml/oss-parent/27/oss-parent-27.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-ubjziP1igFexJJdWRouGcmyP1YFs4U0xPLQAA6UJvus="
-    },
-    {
       "mvn-path": "com/fasterxml/oss-parent/48/oss-parent-48.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-EbuiLYYxgW4JtiOiAHR0U9ZJGmbqyPXAicc9ordJAU8="
@@ -168,29 +173,14 @@
       "hash": "sha256-GYidvfGyVLJgGl7mRbgUepdGRIgil2hMeYr+XWPXjf4="
     },
     {
-      "mvn-path": "com/google/javascript/closure-compiler-main/v20250820/closure-compiler-main-v20250820.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-RTpfmhncT1tiQ5lFixbbzxInqVrqEWXHrjtzk6JSJrg="
-    },
-    {
       "mvn-path": "com/google/javascript/closure-compiler-main/v20261207/closure-compiler-main-v20261207.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-P7lvy3lBOQZ9kKa0XxgvdGDebFoBps6VMajdZedfhZ0="
     },
     {
-      "mvn-path": "com/google/javascript/closure-compiler-parent/v20250820/closure-compiler-parent-v20250820.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-TGLuEwK/LAQmDdxPd8klnb9XPzERw66RfUQTowmrGbA="
-    },
-    {
       "mvn-path": "com/google/javascript/closure-compiler-parent/v20261207/closure-compiler-parent-v20261207.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-QlzMvqvlOppCFqC2d9dmUK8mi6NWForJcluOIlnIUuY="
-    },
-    {
-      "mvn-path": "com/google/javascript/closure-compiler/v20250820/closure-compiler-v20250820.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-CWl7ACHLp1ZL6TDjz0+xBY02nFDr4pig8/CciwuBq60="
     },
     {
       "mvn-path": "com/google/javascript/closure-compiler/v20261207/closure-compiler-v20261207.jar",
@@ -338,6 +328,11 @@
       "hash": "sha256-kJSODD3MvE8aCvaABWue2JizAcvtLd4/9CR5eWmXxdk="
     },
     {
+      "mvn-path": "fipp/fipp/0.6.27/fipp-0.6.27.pom",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-ugagpDW5XBNQMTr+1z3s6r5TXwbF/pw6Ffrcc4Tzlvk="
+    },
+    {
       "mvn-path": "fipp/fipp/0.6.29/fipp-0.6.29.jar",
       "mvn-repo": "https://repo.clojars.org/",
       "hash": "sha256-22eJoDXAE84RqZHrOBiILWjUf6ap7uRiey4NnhvvBfI="
@@ -398,19 +393,9 @@
       "hash": "sha256-2ikm88i+iYZDzBCs3sbeCwNRpX+yc1dw+gF3sGrecbk="
     },
     {
-      "mvn-path": "javax/xml/bind/jaxb-api-parent/2.3.0/jaxb-api-parent-2.3.0.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-dreqxkEyadC920e4uON7sxRXicmppC34CSeuta7v+3I="
-    },
-    {
       "mvn-path": "javax/xml/bind/jaxb-api-parent/2.4.0-b180830.0359/jaxb-api-parent-2.4.0-b180830.0359.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-ctEy4shY0iMPFdBI8ek6J5xAxOnshLxW+fLz61r0tLg="
-    },
-    {
-      "mvn-path": "javax/xml/bind/jaxb-api/2.3.0/jaxb-api-2.3.0.pom",
-      "mvn-repo": "https://repo1.maven.org/maven2/",
-      "hash": "sha256-Rm9ue5kB6VKuGtJPDpSUpWgJYfBOQiObWuZOjcr2KXo="
     },
     {
       "mvn-path": "javax/xml/bind/jaxb-api/2.4.0-b180830.0359/jaxb-api-2.4.0-b180830.0359.jar",
@@ -616,6 +601,16 @@
       "mvn-path": "org/apache/commons/commons-parent/85/commons-parent-85.pom",
       "mvn-repo": "https://repo1.maven.org/maven2/",
       "hash": "sha256-0Yn/LAAn6Wu2XTHm8iftKvlmFps2rx6XPdW6CJJtx7U="
+    },
+    {
+      "mvn-path": "org/babashka/cli/0.12.92/cli-0.12.92.jar",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-N2oWLrk3DeYHrF9gHGADjF+GDAlcZe1269xZZyA5Dps="
+    },
+    {
+      "mvn-path": "org/babashka/cli/0.12.92/cli-0.12.92.pom",
+      "mvn-repo": "https://repo.clojars.org/",
+      "hash": "sha256-e4CxKbjzUoJHbXzg5aWPM0Wq5LllNFdQSiDxSVnVKew="
     },
     {
       "mvn-path": "org/clojure/clojure/1.10.3/clojure-1.10.3.jar",
