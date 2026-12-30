@@ -3,11 +3,15 @@
   (:require [babashka.fs :as fs]
             [cheshire.core :as json]))
 
+(def default-eval-tracks
+  {"ts" ["node" "impl/ts/scripts/eval-core.ts"]
+   "clj" ["bb" "-m" "dtg.eval-core"]})
+
 (def ^:dynamic *config*
   {:package-dir nil
    :repo-root "."
    :host-test-cmd nil
-   :eval-tracks {}
+   :eval-tracks default-eval-tracks
    :trials 200})
 
 (defn package-dir []

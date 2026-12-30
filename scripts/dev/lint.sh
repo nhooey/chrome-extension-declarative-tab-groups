@@ -17,4 +17,5 @@ for dir in conformance impl/clj impl/cherry; do
   fi
 done
 
-clj-kondo --lint "${kondo_targets[@]}"
+clj-kondo --repro --lint "${kondo_targets[@]}"
+bb --config /dev/null -cp "$root/impl/clj/test" -m dtg.never-focus-test "$root"
