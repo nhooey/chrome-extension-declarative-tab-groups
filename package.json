@@ -25,6 +25,7 @@
     "esbuild": "^0.28.2",
     "preact": "^11.3.0",
     "pretty-ms": "^10.0.0",
+    "reagami": "^0.2.41",
     "shadow-cljs": "^3.7.1",
     "shell-quote": "^1.12.1",
     "squint-cljs": "^0.16.220",

@@ -12,6 +12,7 @@ case "$mode" in
     --repo-root "$root" \
     --eval-track "ts=node impl/ts/scripts/eval-core.ts" \
     --eval-track "clj=bb -m dtg.eval-core" \
+    --eval-track "cherry=node impl/cherry/scripts/eval-core.mjs" \
     --suite differential \
     --trials "${DTG_TEST_TRIALS:-50}"
   ;;
@@ -26,6 +27,7 @@ case "$mode" in
     --host-test-cmd "node impl/ts/tests/helpers/launch-host.ts" \
     --eval-track "ts=node impl/ts/scripts/eval-core.ts" \
     --eval-track "clj=bb -m dtg.eval-core" \
+    --eval-track "cherry=node impl/cherry/scripts/eval-core.mjs" \
     --suite all \
     --trials "${DTG_TEST_TRIALS:-200}"
   ;;

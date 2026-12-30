@@ -11,18 +11,7 @@ case "$track" in
 ts)
   npm --prefix "$root" run build "$@"
   ;;
-clj | clj-native)
-  if [[ ! -d "$root/impl/clj" ]]; then
-    printf 'Track %s is not yet implemented under impl/clj.\n' "$track" >&2
-    exit 1
-  fi
-  nix build "$root#$track" "$@"
-  ;;
-cherry)
-  if [[ ! -d "$root/impl/cherry" ]]; then
-    printf 'Track %s is not yet implemented under impl/cherry.\n' "$track" >&2
-    exit 1
-  fi
+clj | clj-native | cherry)
   nix build "$root#$track" "$@"
   ;;
 *)

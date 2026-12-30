@@ -61,6 +61,7 @@ export const buildPrograms = async (
         ),
       },
       outdir: outDir,
+      absWorkingDir: REPO_ROOT,
       outExtension: { ".js": ".mjs" },
       bundle: true,
       format: "esm",

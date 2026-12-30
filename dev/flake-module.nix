@@ -31,6 +31,7 @@
       package = self.packages.${system}.default;
       cljPackage = self.packages.${system}.clj;
       cljNativePackage = self.packages.${system}.clj-native;
+      cherryPackage = self.packages.${system}.cherry;
 
       packageJson = lib.importJSON ../package.json;
 
@@ -96,6 +97,7 @@
             ../conformance
             ../impl/shared
             ../impl/clj
+            ../impl/cherry
           ];
         };
       } ''bb --config /dev/null -cp "$src/impl/clj/test" -m dtg.never-focus-test "$src" && touch "$out"'';
@@ -103,6 +105,7 @@
       defaultEvalTracks = [
         "ts=node impl/ts/scripts/eval-core.ts"
         "clj=bb --config /dev/null -cp @CLJ_EVAL_CP@ -m dtg.eval-core"
+        "cherry=node impl/cherry/scripts/eval-core.mjs"
       ];
 
       # Reusable offline Babashka conformance check for any track package.
@@ -131,6 +134,7 @@
               ../impl/clj/resources
               ../impl/clj/src
               ../impl/clj/test
+              ../impl/cherry
               ../docs/protocol.md
               ../README.md
             ];
@@ -212,6 +216,12 @@
           name = "clj-native";
           pkg = cljNativePackage;
           hostTestCmd = "${pinnedJdk}/bin/java -cp @CLJ_JVM_TEST_CP@ clojure.main -m dtg.launch-host";
+          evalTracks = defaultEvalTracks;
+        };
+        conformance-cherry = mkConformanceCheck {
+          name = "cherry";
+          pkg = cherryPackage;
+          hostTestCmd = "node impl/cherry/scripts/launch-host.mjs";
           evalTracks = defaultEvalTracks;
         };
         typecheck = npmCheck "typecheck" "typecheck";

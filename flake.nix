@@ -166,6 +166,29 @@
             extensionDir = "${cljExtension}";
             inherit cljCache;
           } (builtins.readFile ./impl/clj/scripts/build-native-package.sh);
+
+          # Track 2 JVM-free Cherry package (`packages.cherry`): MV3 service
+          # worker, Squint `form_check`, Reagami + CodeMirror 6 console UI, and
+          # Node 26 ES module CLI and native host bundled offline with esbuild.
+          cherryPackage = pkgs.buildNpmPackage {
+            pname = "${packageJson.name}-cherry";
+            inherit (packageJson) version;
+            inherit nodejs;
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./package.json
+                ./package-lock.json
+                ./spec
+                ./impl/shared/form_check.cljs
+                ./impl/cherry
+              ];
+            };
+            npmDeps = pkgs.importNpmLock npmLock;
+            inherit (pkgs.importNpmLock) npmConfigHook;
+            buildPhase = "node impl/cherry/scripts/build.mjs dist";
+            installPhase = ''node impl/cherry/scripts/build.mjs --package "$out" dist'';
+          };
         in
         {
           packages = {
@@ -173,6 +196,7 @@
             ts = tsPackage;
             clj = cljPackage;
             clj-native = cljNativePackage;
+            cherry = cherryPackage;
           };
         };
     };

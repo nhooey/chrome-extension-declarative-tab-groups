@@ -1,5 +1,5 @@
 ---
-state: approved
+state: implemented
 needs:
   - cherry-core-host-and-cli-on-node
   - cherry-extension-reagami-console-and-package
