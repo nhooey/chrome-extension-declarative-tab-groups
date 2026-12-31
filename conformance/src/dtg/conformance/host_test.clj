@@ -6,7 +6,9 @@
             [clojure.test :refer [deftest is testing]]
             [dtg.conformance.config :as cfg]
             [dtg.conformance.framing :as framing]
-            [dtg.conformance.unix-socket :as us]))
+            [dtg.conformance.unix-socket :as us])
+  (:import [java.nio.file NoSuchFileException]
+           [java.util.concurrent TimeUnit]))
 
 (defn- extension-origin []
   (let [id (get (cfg/read-json-file (cfg/repo-file "spec/identity.json")) "extensionId")]
@@ -24,7 +26,21 @@
 
 (defn- stop-host [h]
   (try (.close ^java.io.Closeable (:in h)) (catch Exception _ nil))
-  (try (p/destroy (:proc h)) (catch Exception _ nil)))
+  (try (p/destroy (:proc h)) (catch Exception _ nil))
+  (try (.waitFor ^Process (:proc (:proc h)) 500 TimeUnit/MILLISECONDS) (catch Exception _ nil)))
+
+(defn- delete-tree-safe! [dir]
+  (loop [attempt 0]
+    (let [retry? (try
+                   (fs/delete-tree dir)
+                   false
+                   (catch NoSuchFileException _
+                     (< attempt 3))
+                   (catch Exception _
+                     false))]
+      (when retry?
+        (Thread/sleep 25)
+        (recur (inc attempt))))))
 
 (defn- wait-exit [h]
   (:exit @(:proc h)))
@@ -41,7 +57,7 @@
         (is (not= 0 code)))
       (finally
         (stop-host h)
-        (fs/delete-tree dir)))))
+        (delete-tree-safe! dir)))))
 
 (deftest host-protocol-test
   (when-let [base-cmd (:host-test-cmd cfg/*config*)]
@@ -60,7 +76,7 @@
             (is (= 0 (wait-exit h)))
             (finally
               (stop-host h)
-              (fs/delete-tree dir)))))
+              (delete-tree-safe! dir)))))
 
       (testing "delivers out-of-order extension responses in FIFO client order"
         (let [dir (us/short-temp-dir)
@@ -93,7 +109,7 @@
             (is (= 0 (wait-exit h)))
             (finally
               (stop-host h)
-              (fs/delete-tree dir)))))
+              (delete-tree-safe! dir)))))
 
       (testing "rejects lines over 1 MB with invalid-request"
         (let [dir (us/short-temp-dir)
@@ -114,7 +130,7 @@
             (is (= 0 (wait-exit h)))
             (finally
               (stop-host h)
-              (fs/delete-tree dir)))))
+              (delete-tree-safe! dir)))))
 
       (testing "replaces stale socket and lets at most 1 of 3 concurrent hosts serve"
         (let [dir (us/short-temp-dir)
@@ -129,7 +145,7 @@
                 (is (= 3 (+ ok-count busy-count)) (pr-str hellos)))
               (finally
                 (doseq [h hs] (stop-host h))
-                (fs/delete-tree dir))))))
+                (delete-tree-safe! dir))))))
 
       (testing "refuses symlinked socket parent directory"
         (let [dir (us/short-temp-dir)
@@ -144,7 +160,7 @@
                 (is (not= 0 (wait-exit h))))
               (finally
                 (stop-host h)
-                (fs/delete-tree dir))))))
+                (delete-tree-safe! dir))))))
 
       (testing "SIGTERM answers pending requests not-connected, removes socket, exits 0"
         (let [dir (us/short-temp-dir)
@@ -166,4 +182,4 @@
                   ((:close client)))))
             (finally
               (stop-host h)
-              (fs/delete-tree dir))))))))
+              (delete-tree-safe! dir))))))))
