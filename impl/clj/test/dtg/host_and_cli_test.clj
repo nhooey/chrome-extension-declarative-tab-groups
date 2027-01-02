@@ -3,21 +3,20 @@
   JVM Clojure."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [dtg.command.applescript :as as]
             [dtg.command.arguments :as args]
-            [dtg.command.focus :as focus]
             [dtg.command.install :as install]
             [dtg.command.layout :as layout]
             [dtg.command.output :as out]
-            [dtg.command.review-queue :as rq-edge]
-            [dtg.command.which :as which]
+            [dtg.command.plugin :as plugin]
+            [dtg.command.run :as run]
             [dtg.host.claim :as claim]
             [dtg.host.frame :as frame]
             [dtg.host.guard :as guard]
             [dtg.host.socket-path :as sp]
             [dtg.host.unix-fs :as ufs]
             [dtg.json :as json])
-  (:import [java.net ConnectException SocketException]
+  (:import [java.io ByteArrayInputStream ByteArrayOutputStream]
+           [java.net ConnectException SocketException]
            [java.nio ByteBuffer ByteOrder]
            [java.util Arrays]))
 
@@ -96,7 +95,7 @@
       (is (empty? @removed)))))
 
 (deftest arguments-and-output-test
-  (testing "parses all 9 subcommands and rejects invalid flags"
+  (testing "parses built-in subcommands and rejects invalid flags"
     (is (= :help (:kind (args/parse-arguments ["--help"]))))
     (is (= :version (:kind (args/parse-arguments ["--version"]))))
     (is (= :usage-error (:kind (args/parse-arguments []))))
@@ -113,11 +112,7 @@
       (is (= "-" (get-in a [:command :from])))
       (is (true? (get-in a [:command :dry-run]))))
     (is (= :run (:kind (args/parse-arguments ["install" "--dry-run"]))))
-    (is (= :run (:kind (args/parse-arguments ["uninstall"]))))
-    (is (= :run (:kind (args/parse-arguments ["which" "--list" "--urls"]))))
-    (is (= :run (:kind (args/parse-arguments ["wake" "--app" "Google Chrome" "--settle" "0"]))))
-    (is (= :run (:kind (args/parse-arguments ["focus" "https://example.com" "--app" "Brave Browser"]))))
-    (is (= :run (:kind (args/parse-arguments ["review-queue" "--no-fetch" "--chunk-size" "3"])))))
+    (is (= :run (:kind (args/parse-arguments ["uninstall"])))))
 
   (testing "derives exit statuses 0, 1, 3, 4 and sanitizes control characters"
     (is (= "a\uFFFDb" (out/printable "a\u001bb")))
@@ -159,73 +154,34 @@
       (is (= 0 (:status r3)))
       (is (str/starts-with? (:stdout r3) "remove link ")))))
 
-(deftest which-wake-focus-and-review-queue-test
-  (testing "which, wake, and focus run against fake osascript/pgrep processes"
-    (is (= "com.google.Chrome"
-           (as/parse-xml-bundle-id "<plist><dict><key>CFBundleIdentifier</key><string>com.google.Chrome</string></dict></plist>")))
-    (let [which-res (which/run-which
-                     {:mode :marker :marker "github.com/o/r"}
-                     {:platform "darwin"
-                      :home "/tmp/h"
-                      :run-process (fn [argv]
-                                     (cond
-                                       (str/includes? (peek argv) "\"Google Chrome\" is running")
-                                       {:exit 0 :stdout "true\n" :stderr ""}
-                                       (str/includes? (peek argv) "tell application \"Google Chrome\"")
-                                       {:exit 0 :stdout "101\tWork\tPR 1\thttps://github.com/o/r/pull/1\n" :stderr ""}
-                                       :else
-                                       {:exit 0 :stdout "false\n" :stderr ""}))
-                      :read-bundle-id (constantly "com.google.Chrome")
-                      :sleep-seconds (fn [_] nil)
-                      :clock-seconds (constantly 0.0)})]
-      (is (= 0 (:status which-res)))
-      (is (= "Google Chrome\t101\tWork\tPR 1\n" (:stdout which-res))))
-
-    (let [focus-res (focus/run-focus
-                     {:prefix "https://github.com/o/r/pull/1" :apps ["Google Chrome"]}
-                     {:platform "darwin"
-                      :run-process (fn [argv]
-                                     (if (= "pgrep" (first argv))
-                                       {:exit 0 :stdout "" :stderr ""}
-                                       {:exit 0 :stdout "yes\n" :stderr ""}))})]
-      (is (= 0 (:status focus-res)))
-      (is (= "focused in Google Chrome\n" (:stdout focus-res)))))
-
-  (testing "review-queue parses EDN via clojure.edn and reconciles end-to-end"
+(deftest plugin-discovery-and-dispatch-test
+  (testing "validates plugin names and dispatches unknown valid commands to resolved plugins"
+    (is (true? (plugin/valid-plugin-name? "focus")))
+    (is (true? (plugin/valid-plugin-name? "review-queue")))
+    (is (false? (plugin/valid-plugin-name? "-flag")))
+    (is (false? (plugin/valid-plugin-name? "bad/path")))
+    (is (= "declarative-tab-groups-focus" (plugin/plugin-executable-name "focus")))
     (let [calls (atom [])
-          res (rq-edge/run-review-queue
-               {:chunk-size 5
-                :no-fetch true
-                :chunk-mode "current-only"
-                :group "Review"
-                :sound rq-edge/default-sound
-                :announce-sound rq-edge/default-announce-sound
-                :announce false
-                :notify false}
-               {:run-process (constantly {:exit 0 :stdout "" :stderr ""})
-                :spawn-process (fn [_] nil)
-                :which (constantly false)
-                :sleep-ms (fn [_] nil)
-                :read-queue-text (constantly "[{:url \"https://github.com/o/r/pull/1\" :kind :merge :topic \"t\"}]")
-                :run-tab-group (fn [argv stdin-text]
-                                 (swap! calls conj [argv stdin-text])
-                                 (if (= "query" (first argv))
-                                   {:exit 0
-                                    :stdout (json/write-json
-                                             {"protocol" 2 "ok" true "command" "query"
-                                              "capturedAt" 1 "extension" "0.2.0"
-                                              "browser" {"name" "Google Chrome" "version" "131"}
-                                              "windows" []})
-                                    :stderr ""}
-                                   {:exit 0
-                                    :stdout (json/write-json
-                                             {"protocol" 2 "ok" true "command" "apply"
-                                              "dryRun" false
-                                              "applied" [{"index" 0 "kind" "group" "newId" 20}]
-                                              "unchanged" [] "skipped" [] "failed" [] "loading" 0})
-                                    :stderr ""}))})]
-      (is (= 0 (:status res)) (:stderr res))
-      (is (= 2 (count @calls)))
-      (let [parsed-edn (rq-edge/parse-edn (:stdout res))]
-        (is (= 1 (count (:chunks parsed-edn))))
-        (is (contains? parsed-edn :tab-group))))))
+          out-buf (ByteArrayOutputStream.)
+          err-buf (ByteArrayOutputStream.)
+          code (run/run-command
+                {:args ["focus" "https://example.com"]
+                 :env {"PATH" "/custom/bin"}
+                 :platform "darwin"
+                 :entry "/opt/bin/declarative-tab-groups"
+                 :stdin (ByteArrayInputStream. (byte-array 0))
+                 :stdout out-buf
+                 :stderr err-buf
+                 :deadline-ms run/response-deadline-ms
+                 :find-plugin (fn [name path-env]
+                                (when (and (= name "focus") (= path-env "/custom/bin"))
+                                  "/custom/bin/declarative-tab-groups-focus"))
+                 :run-plugin (fn [exe sub-args env entry]
+                               (swap! calls conj [exe sub-args (get env "PATH") entry])
+                               9)})]
+      (is (= 9 code))
+      (is (= [["/custom/bin/declarative-tab-groups-focus"
+               ["https://example.com"]
+               "/custom/bin"
+               "/opt/bin/declarative-tab-groups"]]
+             @calls)))))

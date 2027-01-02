@@ -20,42 +20,15 @@ import {
   WINDOW_FIELDS,
   type WindowField,
 } from "../protocol/index.ts";
-import type { FocusOptions } from "./focus.ts";
 import {
   APPLY_HELP,
-  FOCUS_HELP,
   INSTALL_HELP,
   MAIN_HELP,
   PROGRAM,
   QUERY_HELP,
-  REVIEW_QUEUE_HELP,
   STATUS_HELP,
   UNINSTALL_HELP,
-  WAKE_HELP,
-  WHICH_HELP,
 } from "./help.ts";
-import {
-  DEFAULT_ANNOUNCE_SOUND,
-  DEFAULT_CHUNK_MODE,
-  DEFAULT_CHUNK_SIZE,
-  DEFAULT_GROUP,
-  DEFAULT_SOUND,
-  type ReviewQueueOptions,
-} from "./review-queue.ts";
-import {
-  CHUNK_MODES,
-  type ChunkMode,
-  QUEUE_FORMATS,
-  type QueueFormat,
-} from "./review-queue-core.ts";
-import {
-  DEFAULT_WAKE_MODE,
-  SETTLE_SECONDS,
-  WAKE_MODES,
-  type WakeMode,
-  type WakeOptions,
-  type WhichAction,
-} from "./which.ts";
 
 export type WhereSource =
   | { readonly kind: "inline"; readonly text: string }
@@ -103,33 +76,7 @@ export type SetupCommand =
   | { readonly command: "install"; readonly dryRun: boolean }
   | { readonly command: "uninstall"; readonly dryRun: boolean };
 
-export type WhichCommand = {
-  readonly command: "which";
-  readonly action: WhichAction;
-};
-
-export type WakeCommand = {
-  readonly command: "wake";
-  readonly options: WakeOptions;
-};
-
-export type FocusCommand = {
-  readonly command: "focus";
-  readonly options: FocusOptions;
-};
-
-export type ReviewQueueCommand = {
-  readonly command: "review-queue";
-  readonly options: ReviewQueueOptions;
-};
-
-export type CommandValue =
-  | RequestCommand
-  | SetupCommand
-  | WhichCommand
-  | WakeCommand
-  | FocusCommand
-  | ReviewQueueCommand;
+export type CommandValue = RequestCommand | SetupCommand;
 
 export type Invocation =
   | { readonly kind: "help"; readonly text: string }
@@ -262,46 +209,6 @@ const SUBCOMMANDS = {
   },
   install: { help: INSTALL_HELP, spec: { "--dry-run": "flag" } },
   uninstall: { help: UNINSTALL_HELP, spec: { "--dry-run": "flag" } },
-  which: {
-    help: WHICH_HELP,
-    spec: {
-      "--list": "flag",
-      "--urls": "flag",
-      "--app": "value",
-    },
-  },
-  wake: {
-    help: WAKE_HELP,
-    spec: {
-      "--app": "value",
-      "--mode": "value",
-      "--settle": "value",
-      "--never-use": "repeatable",
-    },
-  },
-  focus: {
-    help: FOCUS_HELP,
-    spec: {
-      "--app": "repeatable",
-    },
-  },
-  "review-queue": {
-    help: REVIEW_QUEUE_HELP,
-    spec: {
-      "--chunk-size": "value",
-      "--format": "value",
-      "--no-fetch": "flag",
-      "--chunk-mode": "value",
-      "--group": "value",
-      "--sound": "value",
-      "--announce-sound": "value",
-      "--announce": "flag",
-      "--notify": "flag",
-      "--browser": "value",
-      "--pid": "value",
-      "--socket": "value",
-    },
-  },
 } as const satisfies {
   readonly [name: string]: { readonly help: string; readonly spec: OptionSpec };
 };
@@ -323,9 +230,6 @@ const parsePositiveInt = (raw: string): number | null => {
   const value = Number(raw);
   return Number.isSafeInteger(value) ? value : null;
 };
-
-const repeatedOption = (scanned: Scanned, name: string): readonly string[] =>
-  scanned.repeated.get(name) ?? [];
 
 const stringOption = (scanned: Scanned, name: string): string | undefined => {
   const value = scanned.options.get(name);
@@ -615,193 +519,6 @@ const parseStatus = (scanned: Scanned, target: TargetOptions): Invocation => {
   };
 };
 
-const parseWhich = (scanned: Scanned): Invocation => {
-  const list = flag(scanned, "--list");
-  const urls = flag(scanned, "--urls");
-  const app = stringOption(scanned, "--app");
-  if (scanned.positionals[0] === "resolve") {
-    if (scanned.positionals.length > 1) {
-      return usage(
-        `which resolve takes no extra arguments, but was given ${JSON.stringify(scanned.positionals[1])}`,
-        "which",
-      );
-    }
-    if (list || urls) {
-      return usage(
-        "which resolve cannot be combined with --list or --urls",
-        "which",
-      );
-    }
-    if (app === undefined || app === "") {
-      return usage("which resolve needs --app <app>", "which");
-    }
-    return {
-      kind: "run",
-      command: { command: "which", action: { mode: "resolve", app } },
-    };
-  }
-  if (app !== undefined) {
-    return usage("--app is only valid with `which resolve`", "which");
-  }
-  if (list) {
-    if (scanned.positionals.length > 0) {
-      return usage(
-        `which --list takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
-        "which",
-      );
-    }
-    return {
-      kind: "run",
-      command: { command: "which", action: { mode: "list", urls } },
-    };
-  }
-  if (urls) {
-    return usage("--urls requires --list", "which");
-  }
-  if (scanned.positionals.length !== 1 || scanned.positionals[0] === "") {
-    return usage(
-      "which needs <marker>, --list, or `resolve --app <app>`",
-      "which",
-    );
-  }
-  return {
-    kind: "run",
-    command: {
-      command: "which",
-      action: { mode: "marker", marker: scanned.positionals[0] ?? "" },
-    },
-  };
-};
-
-const parseWake = (scanned: Scanned): Invocation => {
-  if (scanned.positionals.length > 0) {
-    return usage(
-      `wake takes no arguments, but was given ${JSON.stringify(scanned.positionals[0])}`,
-      "wake",
-    );
-  }
-  const app = stringOption(scanned, "--app");
-  if (app === undefined || app === "") {
-    return usage("wake needs --app <app>", "wake");
-  }
-  const rawMode = stringOption(scanned, "--mode") ?? DEFAULT_WAKE_MODE;
-  if (!isOneOf(WAKE_MODES, rawMode)) {
-    return usage(
-      `--mode must be one of ${WAKE_MODES.join(", ")}, not ${JSON.stringify(rawMode)}`,
-      "wake",
-    );
-  }
-  const rawSettle = stringOption(scanned, "--settle");
-  const parsedSettle =
-    rawSettle === undefined ? SETTLE_SECONDS : Number(rawSettle);
-  if (
-    rawSettle !== undefined &&
-    (rawSettle.trim() === "" ||
-      !Number.isFinite(parsedSettle) ||
-      parsedSettle < 0)
-  ) {
-    return usage(
-      `--settle must be a non-negative number, not ${JSON.stringify(rawSettle)}`,
-      "wake",
-    );
-  }
-  return {
-    kind: "run",
-    command: {
-      command: "wake",
-      options: {
-        app,
-        mode: rawMode as WakeMode,
-        settle: parsedSettle,
-        neverUse: repeatedOption(scanned, "--never-use"),
-      },
-    },
-  };
-};
-
-const parseFocus = (scanned: Scanned): Invocation => {
-  if (scanned.positionals.length === 0 || scanned.positionals[0] === "") {
-    return usage("focus needs <url-prefix>", "focus");
-  }
-  if (scanned.positionals.length > 1) {
-    return usage(
-      `focus takes one <url-prefix>, but was given ${JSON.stringify(scanned.positionals[1])}`,
-      "focus",
-    );
-  }
-  return {
-    kind: "run",
-    command: {
-      command: "focus",
-      options: {
-        prefix: scanned.positionals[0] ?? "",
-        apps: repeatedOption(scanned, "--app"),
-      },
-    },
-  };
-};
-
-const parseReviewQueue = (
-  scanned: Scanned,
-  target: TargetOptions,
-): Invocation => {
-  if (scanned.positionals.length > 1) {
-    return usage(
-      `review-queue takes at most one queue file, but was given ${JSON.stringify(scanned.positionals[1])}`,
-      "review-queue",
-    );
-  }
-  const rawChunkSize = stringOption(scanned, "--chunk-size");
-  const parsedChunk =
-    rawChunkSize === undefined
-      ? DEFAULT_CHUNK_SIZE
-      : parsePositiveInt(rawChunkSize);
-  if (parsedChunk === null) {
-    return usage(
-      `--chunk-size must be a positive integer, not ${JSON.stringify(rawChunkSize)}`,
-      "review-queue",
-    );
-  }
-  const rawFormat = stringOption(scanned, "--format");
-  if (rawFormat !== undefined && !isOneOf(QUEUE_FORMATS, rawFormat)) {
-    return usage(
-      `--format must be one of ${QUEUE_FORMATS.join(", ")}, not ${JSON.stringify(rawFormat)}`,
-      "review-queue",
-    );
-  }
-  const rawChunkMode =
-    stringOption(scanned, "--chunk-mode") ?? DEFAULT_CHUNK_MODE;
-  if (!isOneOf(CHUNK_MODES, rawChunkMode)) {
-    return usage(
-      `--chunk-mode must be one of ${CHUNK_MODES.join(", ")}, not ${JSON.stringify(rawChunkMode)}`,
-      "review-queue",
-    );
-  }
-  const file = scanned.positionals[0];
-  return {
-    kind: "run",
-    command: {
-      command: "review-queue",
-      options: {
-        ...target,
-        ...(file === undefined ? {} : { file }),
-        chunkSize: parsedChunk,
-        ...(rawFormat === undefined
-          ? {}
-          : { format: rawFormat as QueueFormat }),
-        noFetch: flag(scanned, "--no-fetch"),
-        chunkMode: rawChunkMode as ChunkMode,
-        group: stringOption(scanned, "--group") ?? DEFAULT_GROUP,
-        sound: stringOption(scanned, "--sound") ?? DEFAULT_SOUND,
-        announceSound:
-          stringOption(scanned, "--announce-sound") ?? DEFAULT_ANNOUNCE_SOUND,
-        announce: flag(scanned, "--announce"),
-        notify: flag(scanned, "--notify"),
-      },
-    },
-  };
-};
-
 type SubcommandParser = (scanned: Scanned) => Invocation;
 
 const parseSetup =
@@ -835,10 +552,6 @@ const SUBCOMMAND_PARSERS: Readonly<Record<Subcommand, SubcommandParser>> = {
   status: withTarget("status", parseStatus),
   install: parseSetup("install"),
   uninstall: parseSetup("uninstall"),
-  which: parseWhich,
-  wake: parseWake,
-  focus: parseFocus,
-  "review-queue": withTarget("review-queue", parseReviewQueue),
 };
 
 const parseSubcommand = (

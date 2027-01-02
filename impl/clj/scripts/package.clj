@@ -5,8 +5,8 @@
   and `share/declarative-tab-groups/native-messaging-host`."
   (:require [babashka.cli :as cli]
             [babashka.fs :as fs]
-            [dtg.command.layout :as layout]
-            [dtg.command.review-queue :as rq-edge]))
+            [clojure.data.json :as cjson]
+            [dtg.command.layout :as layout]))
 
 (defn- default-extension-dir []
   (cond
@@ -50,7 +50,10 @@
 
     (fs/create-dirs (fs/parent manifest-dst))
     (spit manifest-dst
-          (str (rq-edge/format-pretty-json (layout/host-manifest host-link-abs)) "\n"))
+          (str (cjson/write-str (layout/host-manifest host-link-abs)
+                                :indent true
+                                :escape-slash false)
+               "\n"))
     out-abs))
 
 (defn -main [& raw-args]

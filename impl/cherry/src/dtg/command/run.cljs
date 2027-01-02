@@ -1,21 +1,16 @@
 (ns dtg.command.run
   "CLI execution edge: discovers live AF_UNIX host sockets, exchanges one
-  NDJSON request/response line, and dispatches all subcommands."
+  NDJSON request/response line, and dispatches built-in subcommands and PATH plugins."
   {:clj-kondo/config '{:linters {:unresolved-symbol {:exclude [js-await]}}}}
   (:require ["node:fs/promises" :as fsp]
             ["node:net" :as net]
-            ["node:os" :refer [homedir]]
             ["node:path" :as path]
-            ["node:stream" :refer [PassThrough Writable]]
-            [dtg.command.applescript :as as]
             [dtg.command.arguments :as args]
-            [dtg.command.focus :as focus]
             [dtg.command.help :as help]
             [dtg.command.install :as install]
             [dtg.command.layout :as layout]
             [dtg.command.output :as out]
-            [dtg.command.review-queue :as rq]
-            [dtg.command.which :as which]
+            [dtg.command.plugin :as plugin]
             [dtg.discover :as discover]
             [dtg.host.frame :as frame]
             [dtg.host.socket-path :as sp]
@@ -190,38 +185,10 @@
                          :message (str "the host at " sock-path
                                        " closed the connection without answering")}))))))))
 
-(defn- default-sleep-ms [ms]
-  (js/Promise. (fn [resolve _] (js/setTimeout #(resolve nil) ms))))
-
-(defn- default-clock-seconds []
-  (/ (js/performance.now) 1000))
-
-(defn- capture-buffer []
-  (let [chunks (atom [])
-        stream (Writable.
-                #js {:write (fn [chunk _enc callback]
-                              (swap! chunks conj
-                                     (if (js/Buffer.isBuffer chunk)
-                                       chunk
-                                       (js/Buffer.from (str chunk))))
-                              (callback))})]
-    {:stream stream
-     :text (fn [] (.toString (js/Buffer.concat (clj->js @chunks)) "utf8"))}))
-
 (defn- ^:async finish [io result]
   (js-await (write-stream (:stdout io) (:stdout result)))
   (js-await (write-stream (:stderr io) (:stderr result)))
   (:status result))
-
-(defn- make-browser-io [io]
-  (let [run-proc (or (:run-process io) as/node-run-process)
-        sleep-ms (or (:sleep-ms io) default-sleep-ms)]
-    {:platform (:platform io)
-     :home (or (sp/env-var (:env io) "HOME") (homedir))
-     :run-process run-proc
-     :read-bundle-id (or (:read-bundle-id io) (as/make-node-read-bundle-id run-proc))
-     :sleep-seconds (fn [secs] (sleep-ms (* secs 1000)))
-     :clock-seconds (or (:clock-seconds io) default-clock-seconds)}))
 
 (defn- ^:async run-request-command [cmd io]
   (let [sub (:command cmd)
@@ -287,22 +254,6 @@
                                                         (:deadline-ms io)))]
                         (js-await (finish io (out/output cmd outcome layout/version)))))))))))))))
 
-(declare run-command)
-
-(defn- ^:async run-sub-tab-group [io sub-args stdin-text]
-  (let [out-buf (capture-buffer)
-        err-buf (capture-buffer)
-        sub-in (PassThrough.)]
-    (.end sub-in (or stdin-text ""))
-    (let [code (js-await (run-command (assoc io
-                                             :args sub-args
-                                             :stdin sub-in
-                                             :stdout (:stream out-buf)
-                                             :stderr (:stream err-buf))))]
-      {"exit" code
-       "stdout" ((:text out-buf))
-       "stderr" ((:text err-buf))})))
-
 (defn ^:async run-command
   "Runs the `declarative-tab-groups` CLI and resolves to its exit status."
   [io]
@@ -319,9 +270,19 @@
         (:success out/exit-codes))
 
       "usage-error"
-      (do
-        (js-await (write-stream (:stderr io) (args/usage-text (:message inv) (:subcommand inv))))
-        (:usage out/exit-codes))
+      (let [v (vec (:args io))
+            first-arg (first v)
+            rest-args (if (seq v) (subvec v 1) [])
+            find-fn (or (:find-plugin io) plugin/find-plugin)
+            run-fn (or (:run-plugin io) plugin/run-plugin-process)
+            plugin-path (when (and (nil? (:subcommand inv))
+                                   (plugin/valid-plugin-name? first-arg))
+                          (js-await (find-fn first-arg (sp/env-var (:env io) "PATH"))))]
+        (if (some? plugin-path)
+          (js-await (run-fn plugin-path rest-args (:env io) (:entry io)))
+          (do
+            (js-await (write-stream (:stderr io) (args/usage-text (:message inv) (:subcommand inv))))
+            (:usage out/exit-codes))))
 
       "run"
       (let [cmd (:command inv)
@@ -329,31 +290,5 @@
         (case sub
           ("install" "uninstall")
           (js-await (finish io (js-await (install/run-setup cmd io))))
-
-          "which"
-          (js-await (finish io (js-await (which/run-which (:action cmd) (make-browser-io io)))))
-
-          "wake"
-          (js-await (finish io (js-await (which/run-wake (:options cmd) (make-browser-io io)))))
-
-          "focus"
-          (js-await (finish io (js-await (focus/run-focus (:options cmd)
-                                                          {:platform (:platform io)
-                                                           :run-process (or (:run-process io)
-                                                                            as/node-run-process)}))))
-
-          "review-queue"
-          (let [run-proc (or (:run-process io) as/node-run-process)
-                path-env (sp/env-var (:env io) "PATH")
-                rq-io {:run-process run-proc
-                       :spawn-process (or (:spawn-process io) as/node-spawn-process)
-                       :which (or (:which-program io) (as/make-node-which path-env))
-                       :sleep-ms (or (:sleep-ms io) default-sleep-ms)
-                       :read-queue-text (fn [file]
-                                          (if (or (nil? file) (= file "-"))
-                                            (read-all (:stdin io))
-                                            (fsp/readFile file "utf8")))
-                       :run-tab-group #(run-sub-tab-group io %1 %2)}]
-            (js-await (finish io (js-await (rq/run-review-queue (:options cmd) rq-io)))))
 
           (js-await (run-request-command cmd io)))))))
