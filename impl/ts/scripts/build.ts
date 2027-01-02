@@ -4,13 +4,11 @@
 // writes it to dist/extension/; a test builds it into a folder of its own.
 // `buildPrograms` bundles the command and the host the same way.
 
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { build, type Plugin } from "esbuild";
-
-import { APPLESCRIPT_FILES } from "../src/command/applescript-templates.ts";
+import { build } from "esbuild";
 
 const fromRepo = (relativePath: string): string =>
   fileURLToPath(new URL(`../${relativePath}`, import.meta.url));
@@ -60,49 +58,6 @@ const PROGRAMS = {
   "declarative-tab-groups-host": "../src/host/main.ts",
 } as const;
 
-/**
- * Inlines `spec/applescript/*.applescript` into `applescript-templates.ts`
- * so the bundled `declarative-tab-groups.mjs` stays a single self-contained file.
- */
-const inlineApplescriptTemplates: Plugin = {
-  name: "inline-applescript-templates",
-  setup(pluginBuild) {
-    const templateModulePath = fileURLToPath(
-      new URL("../src/command/applescript-templates.ts", import.meta.url),
-    );
-    pluginBuild.onLoad(
-      { filter: /applescript-templates\.ts$/ },
-      async (args) => {
-        if (args.path !== templateModulePath) {
-          return null;
-        }
-        const entries = await Promise.all(
-          Object.entries(APPLESCRIPT_FILES).map(async ([name, file]) => {
-            const text = await readFile(
-              new URL(`../../../spec/applescript/${file}`, import.meta.url),
-              "utf8",
-            );
-            return [name, text.trimEnd()] as const;
-          }),
-        );
-        const templates = Object.fromEntries(entries);
-        return {
-          contents: [
-            `export const APPLESCRIPT_FILES = ${JSON.stringify(APPLESCRIPT_FILES)};`,
-            `export const APPLESCRIPT_TEMPLATES = ${JSON.stringify(templates)};`,
-            `export const renderApplescript = (name, values) =>`,
-            `  Object.entries(values).reduce(`,
-            `    (script, [key, value]) => script.replaceAll(\`__\${key}__\`, value),`,
-            `    APPLESCRIPT_TEMPLATES[name],`,
-            `  );`,
-          ].join("\n"),
-          loader: "ts",
-        };
-      },
-    );
-  },
-};
-
 /** Writes the command and the host into one folder, as `<name>.mjs`. */
 export const buildPrograms = async (outDir: string): Promise<void> => {
   await rm(outDir, { recursive: true, force: true });
@@ -120,7 +75,6 @@ export const buildPrograms = async (outDir: string): Promise<void> => {
     platform: "node",
     target: "node26",
     banner: { js: "#!/usr/bin/env node" },
-    plugins: [inlineApplescriptTemplates],
     logLevel: "warning",
   });
 };

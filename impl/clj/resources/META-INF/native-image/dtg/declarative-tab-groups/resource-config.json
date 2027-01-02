@@ -4,8 +4,7 @@
       { "pattern": "identity\\.json" },
       { "pattern": "layout\\.json" },
       { "pattern": "protocol-schema\\.json" },
-      { "pattern": "public/.*" },
-      { "pattern": "applescript/.*" }
+      { "pattern": "public/.*" }
     ]
   }
 }

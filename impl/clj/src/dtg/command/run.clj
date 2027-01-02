@@ -1,18 +1,15 @@
 (ns dtg.command.run
   "CLI execution shell: reads payloads, validates protocol `2` requests,
   discovers live `AF_UNIX` host sockets, exchanges one NDJSON request/response
-  line within 130 seconds, and dispatches all 9 subcommands."
+  line within 130 seconds, and dispatches built-in subcommands and PATH plugins."
   (:require [clojure.string :as str]
-            [dtg.command.applescript :as as]
             [dtg.command.arguments :as args]
             [dtg.command.discover :as cmd-discover]
-            [dtg.command.focus :as focus]
             [dtg.command.help :as help]
             [dtg.command.install :as install]
             [dtg.command.output :as out]
-            [dtg.command.review-queue :as rq-edge]
+            [dtg.command.plugin :as plugin]
             [dtg.command.version :as ver]
-            [dtg.command.which :as which]
             [dtg.discover :as discover]
             [dtg.host.frame :as frame]
             [dtg.host.socket-path :as sp]
@@ -20,7 +17,7 @@
             [dtg.lines :as lines]
             [dtg.protocol :as proto]
             [dtg.router :as router])
-  (:import [java.io ByteArrayInputStream ByteArrayOutputStream InputStream OutputStream]
+  (:import [java.io InputStream OutputStream]
            [java.lang ProcessHandle]
            [java.net StandardProtocolFamily UnixDomainSocketAddress]
            [java.nio ByteBuffer]
@@ -182,23 +179,6 @@
   (write-out! (:stderr io) stderr)
   (long status))
 
-(defn- default-sleep-ms [^long ms]
-  (when (pos? ms)
-    (Thread/sleep ms)))
-
-(defn- default-clock-seconds ^double []
-  (/ (double (System/nanoTime)) 1.0e9))
-
-(defn- make-browser-io [io]
-  (let [run-proc (or (:run-process io) as/default-run-process)
-        sleep-ms (or (:sleep-ms io) default-sleep-ms)]
-    {:platform (:platform io)
-     :home (or (get (:env io) "HOME") (System/getProperty "user.home") "")
-     :run-process run-proc
-     :read-bundle-id (or (:read-bundle-id io) (as/make-read-bundle-id run-proc))
-     :sleep-seconds (fn [secs] (sleep-ms (long (* (double secs) 1000.0))))
-     :clock-seconds (or (:clock-seconds io) default-clock-seconds)}))
-
 (defn run-command
   "Executes `declarative-tab-groups` with `io` and returns its exit code."
   ^long [io]
@@ -215,55 +195,24 @@
         (:success out/exit-codes))
 
       :usage-error
-      (do
-        (write-out! (:stderr io) (args/usage-text (:message inv) (:subcommand inv)))
-        (:usage out/exit-codes))
+      (let [first-arg (first (:args io))
+            rest-args (vec (rest (:args io)))
+            find-fn (or (:find-plugin io) plugin/find-plugin)
+            run-fn (or (:run-plugin io) plugin/run-plugin-process)
+            plugin-path (when (and (nil? (:subcommand inv))
+                                   (plugin/valid-plugin-name? first-arg))
+                          (find-fn first-arg (get (:env io) "PATH")))]
+        (if (some? plugin-path)
+          (long (run-fn plugin-path rest-args (:env io) (:entry io)))
+          (do
+            (write-out! (:stderr io) (args/usage-text (:message inv) (:subcommand inv)))
+            (:usage out/exit-codes))))
 
       :run
       (let [cmd (:command inv)]
         (case (:command cmd)
           ("install" "uninstall")
           (finish! io (install/run-setup cmd io args/usage-text))
-
-          "which"
-          (finish! io (which/run-which (:action cmd) (make-browser-io io)))
-
-          "wake"
-          (finish! io (which/run-wake (:options cmd) (make-browser-io io)))
-
-          "focus"
-          (finish! io (focus/run-focus (:options cmd)
-                                       {:platform (:platform io)
-                                        :run-process (or (:run-process io) as/default-run-process)}))
-
-          "review-queue"
-          (let [run-proc (or (:run-process io) as/default-run-process)
-                path-env (get (:env io) "PATH")]
-            (finish!
-             io
-             (rq-edge/run-review-queue
-              (:options cmd)
-              {:run-process run-proc
-               :spawn-process (or (:spawn-process io) as/default-spawn-process)
-               :which (or (:which-program io) (as/make-which path-env))
-               :sleep-ms (or (:sleep-ms io) default-sleep-ms)
-               :read-queue-text (fn [file]
-                                  (if (or (nil? file) (= file "-"))
-                                    (read-all-stream (:stdin io))
-                                    (read-file-utf8 file)))
-               :run-tab-group (fn [sub-args stdin-text]
-                                (let [out-buf (ByteArrayOutputStream.)
-                                      err-buf (ByteArrayOutputStream.)
-                                      in-bytes (.getBytes (str (or stdin-text "")) StandardCharsets/UTF_8)
-                                      sub-in (ByteArrayInputStream. in-bytes)
-                                      code (run-command (assoc io
-                                                               :args (vec sub-args)
-                                                               :stdin sub-in
-                                                               :stdout out-buf
-                                                               :stderr err-buf))]
-                                  {:exit (int code)
-                                   :stdout (.toString out-buf StandardCharsets/UTF_8)
-                                   :stderr (.toString err-buf StandardCharsets/UTF_8)}))})))
 
           ("query" "apply" "status")
           (let [subcommand (:command cmd)

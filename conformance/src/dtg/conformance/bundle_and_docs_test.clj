@@ -166,8 +166,8 @@
 
 (deftest readme-commands-test
   (let [readme (slurp (cfg/repo-file "README.md"))
-        known #{"query" "apply" "status" "review-queue" "install" "uninstall"
-                "which" "focus" "wake" "--help" "-h" "--version" "-V"}
+        known #{"query" "apply" "status" "install" "uninstall"
+                "--help" "-h" "--version" "-V"}
         sh-blocks (filter (fn [{:keys [info]}]
                             (contains? #{"sh" "bash" "shell"} (first info)))
                           (fenced-blocks readme))]

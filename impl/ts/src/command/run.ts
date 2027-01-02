@@ -4,35 +4,32 @@
 
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { homedir } from "node:os";
-import { PassThrough, type Readable, Writable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 
 import { MAX_FRAME_BYTES } from "../host/frame.ts";
 import { INITIAL_LINE_STATE, splitLines } from "../host/lines.ts";
 import { REQUEST_TIMEOUT_MS } from "../host/router.ts";
 import { type Environment, explicitSocketPath } from "../host/socket-path.ts";
 import { encode, type Request, validateRequest } from "../protocol/index.ts";
-import {
-  type CommandOutput,
-  type ExecResult,
-  makeNodeReadBundleId,
-  makeNodeWhich,
-  nodeRunProcess,
-  nodeSpawnProcess,
-  type ReadBundleId,
-  type RunProcess,
-  type SpawnProcess,
-  type WhichProgram,
-} from "./applescript.ts";
 import { parseArguments, type RequestCommand, usageText } from "./arguments.ts";
 import { discoverLiveHosts, resolveTarget } from "./discover.ts";
-import { runFocus } from "./focus.ts";
 import { PROGRAM } from "./help.ts";
 import { runSetup, type SetupIo } from "./install.ts";
-import { buildRawRequest, EXIT, type Outcome, output } from "./output.ts";
-import { runReviewQueue } from "./review-queue.ts";
+import {
+  buildRawRequest,
+  EXIT,
+  type Outcome,
+  type Output,
+  output,
+} from "./output.ts";
+import {
+  findPlugin as defaultFindPlugin,
+  type FindPlugin,
+  isValidPluginName,
+  type RunPlugin,
+  runPluginProcess,
+} from "./plugin.ts";
 import { VERSION } from "./version.ts";
-import { runWake, runWhich } from "./which.ts";
 
 export type CommandIo = SetupIo & {
   readonly args: readonly string[];
@@ -41,12 +38,8 @@ export type CommandIo = SetupIo & {
   readonly stdout: Writable;
   readonly stderr: Writable;
   readonly deadlineMs: number;
-  readonly runProcess?: RunProcess;
-  readonly spawnProcess?: SpawnProcess;
-  readonly whichProgram?: WhichProgram;
-  readonly readBundleId?: ReadBundleId;
-  readonly sleepMs?: (ms: number) => Promise<void>;
-  readonly clockSeconds?: () => number;
+  readonly findPlugin?: FindPlugin;
+  readonly runPlugin?: RunPlugin;
 };
 
 export const RESPONSE_DEADLINE_MS = REQUEST_TIMEOUT_MS + 10_000;
@@ -142,48 +135,13 @@ const exchange = (
     });
   });
 
-const defaultSleepMs = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
-const defaultClockSeconds = (): number => performance.now() / 1000;
-
-const captureBuffer = (): {
-  readonly stream: Writable;
-  readonly text: () => string;
-} => {
-  const chunks: Buffer[] = [];
-  const stream = new Writable({
-    write(chunk, _encoding, callback) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-      callback();
-    },
-  });
-  return {
-    stream,
-    text: () => Buffer.concat(chunks).toString("utf8"),
-  };
-};
-
 const finish = async (
   io: Pick<CommandIo, "stdout" | "stderr">,
-  result: CommandOutput,
+  result: Output,
 ): Promise<number> => {
   await write(io.stdout, result.stdout);
   await write(io.stderr, result.stderr);
   return result.status;
-};
-
-const makeBrowserIo = (io: CommandIo) => {
-  const runProcess = io.runProcess ?? nodeRunProcess;
-  const sleepMs = io.sleepMs ?? defaultSleepMs;
-  return {
-    platform: io.platform,
-    home: io.env.HOME ?? homedir(),
-    runProcess,
-    readBundleId: io.readBundleId ?? makeNodeReadBundleId(runProcess),
-    sleepSeconds: (seconds: number) => sleepMs(seconds * 1000),
-    clockSeconds: io.clockSeconds ?? defaultClockSeconds,
-  };
 };
 
 export const runCommand = async (io: CommandIo): Promise<number> => {
@@ -195,12 +153,35 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
     case "version":
       await write(io.stdout, `${PROGRAM} ${VERSION}\n`);
       return EXIT.success;
-    case "usage-error":
+    case "usage-error": {
+      const [first, ...rest] = io.args;
+      if (
+        invocation.subcommand === null &&
+        first !== undefined &&
+        isValidPluginName(first)
+      ) {
+        const envRecord = io.env as Readonly<
+          Record<string, string | undefined>
+        >;
+        const pluginPath = await (io.findPlugin ?? defaultFindPlugin)(
+          first,
+          envRecord.PATH,
+        );
+        if (pluginPath !== null) {
+          return (io.runPlugin ?? runPluginProcess)(
+            pluginPath,
+            rest,
+            envRecord,
+            io.entry,
+          );
+        }
+      }
       await write(
         io.stderr,
         usageText(invocation.message, invocation.subcommand),
       );
       return EXIT.usage;
+    }
     case "run":
       break;
   }
@@ -209,50 +190,6 @@ export const runCommand = async (io: CommandIo): Promise<number> => {
     case "install":
     case "uninstall":
       return finish(io, await runSetup(command, io));
-    case "which":
-      return finish(io, await runWhich(command.action, makeBrowserIo(io)));
-    case "wake":
-      return finish(io, await runWake(command.options, makeBrowserIo(io)));
-    case "focus":
-      return finish(
-        io,
-        await runFocus(command.options, {
-          platform: io.platform,
-          runProcess: io.runProcess ?? nodeRunProcess,
-        }),
-      );
-    case "review-queue": {
-      const runProcess = io.runProcess ?? nodeRunProcess;
-      const pathEnv = (io.env as Readonly<Record<string, string | undefined>>)
-        .PATH;
-      return finish(
-        io,
-        await runReviewQueue(command.options, {
-          runProcess,
-          spawnProcess: io.spawnProcess ?? nodeSpawnProcess,
-          which: io.whichProgram ?? makeNodeWhich(pathEnv),
-          sleepMs: io.sleepMs ?? defaultSleepMs,
-          readQueueText: (file) =>
-            file === undefined || file === "-"
-              ? readAll(io.stdin)
-              : readFile(file, "utf8"),
-          runTabGroup: async (args, stdinText): Promise<ExecResult> => {
-            const out = captureBuffer();
-            const err = captureBuffer();
-            const stdin = new PassThrough();
-            stdin.end(stdinText ?? "");
-            const exit = await runCommand({
-              ...io,
-              args,
-              stdin,
-              stdout: out.stream,
-              stderr: err.stream,
-            });
-            return { exit, stdout: out.text(), stderr: err.text() };
-          },
-        }),
-      );
-    }
     case "query":
     case "apply":
     case "status":

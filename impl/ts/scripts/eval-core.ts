@@ -8,15 +8,6 @@ import {
   type HostSelector,
   resolveTarget,
 } from "../src/command/discover.ts";
-import {
-  extractNamedGroup,
-  needsSet,
-  normalize,
-  plan,
-  problems,
-  type QueueItem,
-  type TabGroupData,
-} from "../src/command/review-queue-core.ts";
 import { compileApply } from "../src/extension/compile-apply.ts";
 import {
   type ConnectionEvent,
@@ -243,34 +234,6 @@ export const dispatchEvalOp = (op: string, input: unknown): unknown => {
         readonly selector: HostSelector;
       };
       return resolveTarget(hosts, selector);
-    }
-    case "reconcile-review-queue": {
-      const payload = input as Record<string, unknown>;
-      switch (payload["action"]) {
-        case "plan":
-          return plan(
-            payload["size"] as number,
-            normalize(
-              payload["items"] as readonly unknown[],
-            ) as readonly QueueItem[],
-          );
-        case "needs-set":
-          return needsSet(
-            payload["pages"] as readonly string[] | null,
-            payload["targetUrls"] as readonly string[],
-          );
-        case "problems":
-          return problems(normalize(payload["items"] as readonly unknown[]));
-        case "extract-named-group":
-          return extractNamedGroup(
-            payload["data"] as TabGroupData,
-            payload["title"] as string,
-          );
-        default:
-          throw new Error(
-            `unknown review-queue action: ${String(payload["action"])}`,
-          );
-      }
     }
     default:
       throw new Error(`unknown eval-core op: ${op}`);

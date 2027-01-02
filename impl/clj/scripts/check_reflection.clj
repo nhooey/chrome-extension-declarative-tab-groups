@@ -23,10 +23,7 @@
     dtg.command.install-plan
     dtg.command.install
     dtg.command.discover
-    dtg.command.applescript
-    dtg.command.which
-    dtg.command.focus
-    dtg.command.review-queue
+    dtg.command.plugin
     dtg.command.arguments
     dtg.command.run
     dtg.command.main

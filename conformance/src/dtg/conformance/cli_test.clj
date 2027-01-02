@@ -157,3 +157,30 @@
         (is (not (fs/exists? fake-home)))
         (finally
           (fs/delete-tree dir))))))
+
+(deftest plugin-dispatch-test
+  (let [dir (us/short-temp-dir)
+        plugin-file (str (fs/path dir "declarative-tab-groups-demo"))
+        shadow-file (str (fs/path dir "declarative-tab-groups-status"))]
+    (try
+      (spit plugin-file
+            "#!/bin/sh\nprintf 'args=%s|bin=%s\\n' \"$*\" \"$DECLARATIVE_TAB_GROUPS_BIN\"\nexit 7\n")
+      (fs/set-posix-file-permissions plugin-file "rwxr-xr-x")
+      (spit shadow-file "#!/bin/sh\necho SHADOWED\nexit 99\n")
+      (fs/set-posix-file-permissions shadow-file "rwxr-xr-x")
+
+      (testing "unknown valid subcommand dispatches to declarative-tab-groups-<name> on PATH"
+        (let [res (run-cli ["demo" "--flag" "val"]
+                           :env {"PATH" (str dir ":" (System/getenv "PATH"))})]
+          (is (= 7 (:exit res)) (:err res))
+          (is (str/includes? (:out res) "args=--flag val|bin="))
+          (is (not (str/ends-with? (str/trim (:out res)) "|bin=")))))
+
+      (testing "built-in subcommands cannot be shadowed by PATH plugins"
+        (let [res (run-cli ["status" "--help"]
+                           :env {"PATH" (str dir ":" (System/getenv "PATH"))})]
+          (is (= 0 (:exit res)) (:err res))
+          (is (str/includes? (:out res) "declarative-tab-groups status:"))
+          (is (not (str/includes? (:out res) "SHADOWED")))))
+      (finally
+        (fs/delete-tree dir)))))

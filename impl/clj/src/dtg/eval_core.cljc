@@ -12,7 +12,6 @@
             [dtg.lines :as lines]
             [dtg.protocol :as proto]
             [dtg.query :as query]
-            [dtg.review-queue-core :as rq]
             [dtg.router :as router]
             [dtg.state :as state]))
 
@@ -61,7 +60,7 @@
                       {:checked checked})))))
 
 (defn dispatch-eval-op
-  "Pure dispatcher for all 16 `spec/vectors/*.json` and differential ops."
+  "Pure dispatcher for every `spec/vectors/*.json` and differential op."
   [op input]
   (case op
     "validate-request"
@@ -131,23 +130,6 @@
 
     "select-socket"
     (discover/resolve-target (get input "hosts") (get input "selector"))
-
-    "reconcile-review-queue"
-    (let [action (get input "action")]
-      (case action
-        "plan"
-        (rq/plan (get input "size") (rq/normalize (get input "items")))
-
-        "needs-set"
-        (rq/needs-set (get input "pages") (get input "targetUrls"))
-
-        "problems"
-        (rq/problems (rq/normalize (get input "items")))
-
-        "extract-named-group"
-        (rq/extract-named-group (get input "data") (get input "title"))
-
-        (throw (ex-info (str "unknown review-queue action: " action) {:action action}))))
 
     (throw (ex-info (str "unknown eval-core op: " op) {:op op}))))
 

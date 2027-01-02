@@ -1,5 +1,5 @@
 (ns dtg.command.help
-  "`--help` texts for `declarative-tab-groups` and all 9 subcommands."
+  "`--help` texts for `declarative-tab-groups` and its built-in subcommands."
   (:require [clojure.string :as str]
             [dtg.command.layout :as layout]
             [dtg.host.guard :as guard]
@@ -119,15 +119,13 @@
        "  " program " <command> [<option>...]\n"
        "  " program " --help | --version\n\n"
        "Commands:\n"
-       "  query         query windows, tab groups, and tabs with projection and JsonLogic filtering\n"
-       "  apply         reconcile declarative window, group, and tab changes without taking focus\n"
-       "  status        print the versions of the command, the extension and the browser\n"
-       "  install       link the native host and the extension for this user\n"
-       "  uninstall     remove those links\n"
-       "  which         find a Chromium-family window by URL marker, list windows, or resolve an app\n"
-       "  wake          give a Chromium-family browser a window without taking focus\n"
-       "  focus         bring the first Chromium-family tab matching a URL prefix to the front\n"
-       "  review-queue  reconcile a review queue into a tab group without taking focus\n\n"
+       "  query      query windows, tab groups, and tabs with projection and JsonLogic filtering\n"
+       "  apply      reconcile declarative window, group, and tab changes without taking focus\n"
+       "  status     print the versions of the command, the extension and the browser\n"
+       "  install    link the native host and the extension for this user\n"
+       "  uninstall  remove those links\n\n"
+       "Any other subcommand <name> dispatches to " program "-<name> on PATH when present\n"
+       "(setting DECLARATIVE_TAB_GROUPS_BIN to this executable).\n\n"
        (format-options
         [["-h, --help"
           [(str "print this help; \"" program " <command> --help\" prints a")
@@ -249,106 +247,3 @@
        "\n\n"
        "Example:\n"
        "  " program " uninstall\n"))
-
-(def ^String which-help
-  (str program " which: find a browser window by URL marker, list windows, or resolve an app\n\n"
-       "Usage:\n"
-       "  " program " which <marker>\n"
-       "  " program " which --list [--urls]\n"
-       "  " program " which resolve --app <app>\n\n"
-       "Queries each running Chromium-family browser through AppleScript (macOS only)\n"
-       "without launching any stopped browser. Works even without the extension\n"
-       "installed. Output is tab-separated: app, window id, given name, window title\n"
-       "(or name, bundle id, path for resolve).\n\n"
-       (format-options
-        [["--list" ["print every window of every running supported browser"]]
-         ["--urls" ["with --list, print each tab's URL indented with a tab"]]
-         ["--app <app>" ["with resolve, a .app bundle path or Spotlight app name"]]
-         help-option]
-        17)
-       "\n\n"
-       (exit-statuses
-        "  0  success (a marker match was found, --list ran, or resolve matched one app)"
-        "  1  no window matched the marker, or resolve failed"
-        "  2  usage error, or the system is not macOS")
-       "\n\n"
-       "Example:\n"
-       "  " program " which --list --urls\n"))
-
-(def ^String wake-help
-  (str program " wake: give a browser a window without taking focus\n\n"
-       "Usage:\n"
-       "  " program " wake --app <app> [--mode window|launch|off] [--settle <seconds>] [--never-use <app>]...\n\n"
-       "Resolves <app> by path or Spotlight and ensures it has a window, launching it\n"
-       "in the background only under --mode launch, then waits --settle seconds for\n"
-       "extensions to connect. macOS only (AppleScript).\n\n"
-       (format-options
-        [["--app <app>" ["a .app bundle path or Spotlight app name (required)"]]
-         ["--mode <mode>" ["window (default), launch, or off"]]
-         ["--settle <seconds>" ["seconds to wait after opening or launching (default: 15)"]]
-         ["--never-use <app>" ["an app never to act in, by name, bundle id or path (repeatable)"]]
-         help-option]
-        23)
-       "\n\n"
-       (exit-statuses
-        "  0  success; prints app, window id and action (already-open, opened, launched)"
-        "  1  the app could not be woken, could not be resolved, or --mode is off"
-        "  2  usage error, the app matched --never-use, or the system is not macOS")
-       "\n\n"
-       "Example:\n"
-       "  " program " wake --app \"Google Chrome\" --mode window\n"))
-
-(def ^String focus-help
-  (str program " focus: bring the first browser tab matching a URL prefix to the front\n\n"
-       "Usage:\n"
-       "  " program " focus <url-prefix> [--app <name>]...\n\n"
-       "Searches running Chromium-family browsers through AppleScript (macOS only)\n"
-       "without launching stopped ones. Makes the first matching tab active, raises\n"
-       "its window, and activates the browser.\n\n"
-       (format-options
-        [["--app <name>"
-          ["search only this browser (repeatable; defaults to running"
-           "Google Chrome, Brave Browser, Chromium, Microsoft Edge,"
-           "Vivaldi, Google Chrome Beta, Google Chrome Canary)"]]
-         help-option]
-        17)
-       "\n\n"
-       (exit-statuses
-        "  0  a matching tab was focused"
-        "  1  no tab matched the prefix in any running candidate browser"
-        "  2  usage error, or the system is not macOS")
-       "\n\n"
-       "Example:\n"
-       "  " program " focus https://github.com/owner/repo/pull/12\n"))
-
-(def ^String review-queue-help
-  (str program " review-queue: reconcile a review queue into a tab group without taking focus\n\n"
-       "Usage:\n"
-       "  " program " review-queue [<option>...] [<queue-file>]\n\n"
-       "Reads a queue of review items (EDN or JSON) from <queue-file> or standard\n"
-       "input, fetches GitHub PR/issue states and open stacks with gh unless\n"
-       "--no-fetch is given, chunks items by topic, and reconciles the named tab\n"
-       "group through " program " query and apply.\n\n"
-       (format-options
-        [["--chunk-size <n>" ["maximum items per chunk (default: 5)"]]
-         ["--format <edn|json>" ["input and output format (default: json for .json files, else edn)"]]
-         ["--no-fetch" ["skip gh state and stack lookups"]]
-         ["--chunk-mode <mode>" ["current-only (default) or all-open"]]
-         ["--group <title>" ["tab group title (default: Review)"]]
-         ["--sound <path>" ["sound played with the Review ready notification"]]
-         ["--announce-sound <path>" ["sound played with the pre-load announcement"]]
-         ["--announce" ["announce what will load, play --announce-sound, and wait 1 s"]]
-         ["--notify" ["play --sound and show the Review ready notification once set"]]
-         ["--browser <name>" [(str "narrow to one browser: " (str/join ", " guard/browsers))]]
-         ["--pid <pid>" ["narrow to one host process ID"]]
-         ["--socket <path>" ["connect directly to this Unix socket path"]]
-         help-option]
-        27)
-       "\n\n"
-       (exit-statuses
-        exit-success
-        "  1  runtime or tab-group reconciliation failure"
-        "  2  usage error or invalid queue input")
-       "\n\n"
-       "Example:\n"
-       "  " program " review-queue --no-fetch --group Review queue.json\n"))

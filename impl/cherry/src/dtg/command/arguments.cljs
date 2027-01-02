@@ -3,12 +3,9 @@
   (:require ["node:util" :refer [parseArgs]]
             [clojure.string :as str]
             [dtg.command.help :as help]
-            [dtg.command.review-queue :as rq]
-            [dtg.command.which :as which]
             [dtg.host.guard :as guard]
             [dtg.json :as json]
-            [dtg.protocol :as proto]
-            [dtg.review-queue-core :as rq-core]))
+            [dtg.protocol :as proto]))
 
 (def usage-text help/usage-text)
 
@@ -127,39 +124,7 @@
 
    "uninstall"
    {:help help/uninstall-help
-    :spec {"--dry-run" "flag"}}
-
-   "which"
-   {:help help/which-help
-    :spec {"--list" "flag"
-           "--urls" "flag"
-           "--app" "value"}}
-
-   "wake"
-   {:help help/wake-help
-    :spec {"--app" "value"
-           "--mode" "value"
-           "--settle" "value"
-           "--never-use" "repeatable"}}
-
-   "focus"
-   {:help help/focus-help
-    :spec {"--app" "repeatable"}}
-
-   "review-queue"
-   {:help help/review-queue-help
-    :spec {"--chunk-size" "value"
-           "--format" "value"
-           "--no-fetch" "flag"
-           "--chunk-mode" "value"
-           "--group" "value"
-           "--sound" "value"
-           "--announce-sound" "value"
-           "--announce" "flag"
-           "--notify" "flag"
-           "--browser" "value"
-           "--pid" "value"
-           "--socket" "value"}}))
+    :spec {"--dry-run" "flag"}}))
 
 (defn- one-of? [allowed value]
   (boolean (some #(= % value) allowed)))
@@ -169,9 +134,6 @@
     (let [v (js/Number raw)]
       (when (js/Number.isSafeInteger v)
         v))))
-
-(defn- repeated-option [scanned opt-name]
-  (get-in scanned [:repeated opt-name] []))
 
 (defn- string-option [scanned opt-name]
   (let [v (get-in scanned [:options opt-name])]
@@ -371,146 +333,6 @@
          :command {:command cmd-name
                    :dry-run (flag? scanned "--dry-run")}}))))
 
-(defn- parse-which [scanned]
-  (let [list? (flag? scanned "--list")
-        urls? (flag? scanned "--urls")
-        app (string-option scanned "--app")
-        pos (:positionals scanned)]
-    (cond
-      (= "resolve" (first pos))
-      (cond
-        (> (count pos) 1)
-        (usage (str "which resolve takes no extra arguments, but was given "
-                    (json/write-json (second pos)))
-               "which")
-
-        (or list? urls?)
-        (usage "which resolve cannot be combined with --list or --urls" "which")
-
-        (or (nil? app) (= app ""))
-        (usage "which resolve needs --app <app>" "which")
-
-        :else
-        {:kind "run"
-         :command {:command "which"
-                   :action {:mode "resolve" :app app}}})
-
-      (some? app)
-      (usage "--app is only valid with `which resolve`" "which")
-
-      list?
-      (if (seq pos)
-        (usage (str "which --list takes no arguments, but was given "
-                    (json/write-json (first pos)))
-               "which")
-        {:kind "run"
-         :command {:command "which"
-                   :action {:mode "list" :urls urls?}}})
-
-      urls?
-      (usage "--urls requires --list" "which")
-
-      (or (not= 1 (count pos)) (= "" (first pos)))
-      (usage "which needs <marker>, --list, or `resolve --app <app>`" "which")
-
-      :else
-      {:kind "run"
-       :command {:command "which"
-                 :action {:mode "marker" :marker (first pos)}}})))
-
-(defn- parse-wake [scanned]
-  (let [pos (:positionals scanned)
-        app (string-option scanned "--app")
-        raw-mode (or (string-option scanned "--mode") which/default-wake-mode)
-        raw-settle (string-option scanned "--settle")
-        parsed-settle (if (nil? raw-settle) which/settle-seconds (js/Number raw-settle))]
-    (cond
-      (seq pos)
-      (usage (str "wake takes no arguments, but was given " (json/write-json (first pos))) "wake")
-
-      (or (nil? app) (= app ""))
-      (usage "wake needs --app <app>" "wake")
-
-      (not (one-of? which/wake-modes raw-mode))
-      (usage (str "--mode must be one of " (str/join ", " which/wake-modes)
-                  ", not " (json/write-json raw-mode))
-             "wake")
-
-      (and (some? raw-settle)
-           (or (str/blank? raw-settle)
-               (not (js/Number.isFinite parsed-settle))
-               (neg? parsed-settle)))
-      (usage (str "--settle must be a non-negative number, not " (json/write-json raw-settle)) "wake")
-
-      :else
-      {:kind "run"
-       :command {:command "wake"
-                 :options {:app app
-                           :mode raw-mode
-                           :settle parsed-settle
-                           :never-use (repeated-option scanned "--never-use")}}})))
-
-(defn- parse-focus [scanned]
-  (let [pos (:positionals scanned)]
-    (cond
-      (or (empty? pos) (= "" (first pos)))
-      (usage "focus needs <url-prefix>" "focus")
-
-      (> (count pos) 1)
-      (usage (str "focus takes one <url-prefix>, but was given " (json/write-json (second pos))) "focus")
-
-      :else
-      {:kind "run"
-       :command {:command "focus"
-                 :options {:prefix (first pos)
-                           :apps (repeated-option scanned "--app")}}})))
-
-(defn- parse-review-queue [scanned target]
-  (let [pos (:positionals scanned)
-        raw-chunk-size (string-option scanned "--chunk-size")
-        parsed-chunk (if (nil? raw-chunk-size)
-                       rq/default-chunk-size
-                       (parse-positive-int raw-chunk-size))
-        raw-format (string-option scanned "--format")
-        raw-chunk-mode (or (string-option scanned "--chunk-mode") rq/default-chunk-mode)]
-    (cond
-      (> (count pos) 1)
-      (usage (str "review-queue takes at most one queue file, but was given "
-                  (json/write-json (second pos)))
-             "review-queue")
-
-      (nil? parsed-chunk)
-      (usage (str "--chunk-size must be a positive integer, not "
-                  (json/write-json raw-chunk-size))
-             "review-queue")
-
-      (and (some? raw-format) (not (one-of? rq-core/queue-formats raw-format)))
-      (usage (str "--format must be one of " (str/join ", " rq-core/queue-formats)
-                  ", not " (json/write-json raw-format))
-             "review-queue")
-
-      (not (one-of? rq-core/chunk-modes raw-chunk-mode))
-      (usage (str "--chunk-mode must be one of " (str/join ", " rq-core/chunk-modes)
-                  ", not " (json/write-json raw-chunk-mode))
-             "review-queue")
-
-      :else
-      (let [file (first pos)]
-        {:kind "run"
-         :command {:command "review-queue"
-                   :options (cond-> (merge target
-                                           {:chunk-size parsed-chunk
-                                            :no-fetch (flag? scanned "--no-fetch")
-                                            :chunk-mode raw-chunk-mode
-                                            :group (or (string-option scanned "--group") rq/default-group)
-                                            :sound (or (string-option scanned "--sound") rq/default-sound)
-                                            :announce-sound (or (string-option scanned "--announce-sound")
-                                                                rq/default-announce-sound)
-                                            :announce (flag? scanned "--announce")
-                                            :notify (flag? scanned "--notify")})
-                              (some? file) (assoc :file file)
-                              (some? raw-format) (assoc :format raw-format))}}))))
-
 (defn- with-target [subcommand parser-fn]
   (fn [scanned]
     (let [target (parse-target scanned subcommand)]
@@ -523,11 +345,7 @@
    "apply" (with-target "apply" parse-apply)
    "status" (with-target "status" parse-status)
    "install" (parse-setup "install")
-   "uninstall" (parse-setup "uninstall")
-   "which" parse-which
-   "wake" parse-wake
-   "focus" parse-focus
-   "review-queue" (with-target "review-queue" parse-review-queue)})
+   "uninstall" (parse-setup "uninstall")})
 
 (defn- format-list [items]
   (let [v (vec items)
